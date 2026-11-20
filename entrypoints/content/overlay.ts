@@ -686,6 +686,12 @@ export class SubtitleOverlay {
       clearTimeout(this.drawerSearchTimer);
       this.drawerSearchTimer = null;
     }
+    if (this.drawerScrollResetTimer) {
+      clearTimeout(this.drawerScrollResetTimer);
+      this.drawerScrollResetTimer = null;
+    }
+    this.isProgrammaticScrolling = false;
+    this.isUserInteractingDrawer = false;
     if (this.host && this.host.parentElement) {
       this.host.parentElement.removeChild(this.host);
     }
@@ -1774,8 +1780,9 @@ export class SubtitleOverlay {
     if (this.drawerSyncBtnEl) {
       this.drawerSyncBtnEl.classList.add('hidden');
     }
-    if (autoScrollToCurrent && this.currentSentence && this.isDrawerOpen) {
-      this.highlightDrawerItem(this.currentSentence.id, true);
+    const targetId = this.currentSentence?.id ?? this.drawerCurrentId;
+    if (autoScrollToCurrent && targetId !== null && this.isDrawerOpen) {
+      this.highlightDrawerItem(targetId, true);
     }
   }
 
@@ -1785,7 +1792,8 @@ export class SubtitleOverlay {
     const curr = this.drawerNodes.get(sentenceId);
     if (!curr) return;
 
-    if (this.drawerCurrentId !== null && this.drawerCurrentId !== sentenceId) {
+    const sentenceChanged = this.drawerCurrentId !== sentenceId;
+    if (this.drawerCurrentId !== null && sentenceChanged) {
       this.drawerNodes.get(this.drawerCurrentId)?.classList.remove('current', 'active');
     }
     curr.classList.add('current', 'active');
@@ -1794,7 +1802,6 @@ export class SubtitleOverlay {
     // 只有在满足强制滚动 (autoScroll = true，如倒计时归位或点击跳转)，
     // 或者当前用户未在主动上下拖拽翻阅 (isUserInteractingDrawer = false) 时才自动移动视口！
     if (autoScroll || !this.isUserInteractingDrawer) {
-      this.isProgrammaticScrolling = true;
       // 关键防抖：纯内部滚动计算，绝对禁用原生 scrollIntoView（原生 API 会冒泡滚动祖先节点导致整个 YouTube 视频向左弹动）
       const list = this.drawerListEl;
       const itemTop = curr.offsetTop;
@@ -1802,6 +1809,15 @@ export class SubtitleOverlay {
       const listHeight = list.clientHeight;
       const targetScrollTop = Math.max(0, itemTop - (listHeight - itemHeight) / 2);
 
+      // 播放中 timeupdate 每 250ms 触发一次：同一句且已在目标位置或正在平滑归位时不再重复调用 scrollTo，避免打断平滑动画或跨过 400ms 误判为用户滚动
+      if (!autoScroll && !sentenceChanged && (this.isProgrammaticScrolling || Math.abs(list.scrollTop - targetScrollTop) <= 4)) {
+        return;
+      }
+      if (Math.abs(list.scrollTop - targetScrollTop) <= 2) {
+        return;
+      }
+
+      this.isProgrammaticScrolling = true;
       list.scrollTo({
         top: targetScrollTop,
         behavior: 'smooth'
@@ -1811,7 +1827,7 @@ export class SubtitleOverlay {
       this.drawerScrollResetTimer = setTimeout(() => {
         this.drawerScrollResetTimer = null;
         this.isProgrammaticScrolling = false;
-      }, 400);
+      }, 1500);
     }
   }
 
@@ -2651,14 +2667,38 @@ export class SubtitleOverlay {
 
     // 2. 剧本抽屉手动上下滚动/拖拽侦测：滚动时5秒内暂停自动强制归位
     if (this.drawerListEl) {
-      const onUserScroll = () => {
+      const onDirectUserInput = () => {
+        // 用户主动滚轮/触摸时立即打断程序化归位锁，确保倒计时立即响应
+        if (this.drawerScrollResetTimer) {
+          clearTimeout(this.drawerScrollResetTimer);
+          this.drawerScrollResetTimer = null;
+        }
+        this.isProgrammaticScrolling = false;
+        this.handleDrawerUserScroll();
+      };
+      const onScroll = () => {
         if (this.isProgrammaticScrolling) return;
         this.handleDrawerUserScroll();
       };
-      this.drawerListEl.addEventListener('wheel', onUserScroll, { passive: true });
-      this.drawerListEl.addEventListener('scroll', onUserScroll, { passive: true });
-      this.drawerListEl.addEventListener('pointerdown', onUserScroll, { passive: true });
-      this.drawerListEl.addEventListener('touchstart', onUserScroll, { passive: true });
+      this.drawerListEl.addEventListener('scrollend', () => {
+        if (this.drawerScrollResetTimer) {
+          clearTimeout(this.drawerScrollResetTimer);
+          this.drawerScrollResetTimer = null;
+        }
+        this.isProgrammaticScrolling = false;
+      });
+      this.drawerListEl.addEventListener('wheel', onDirectUserInput, { passive: true });
+      this.drawerListEl.addEventListener('scroll', onScroll, { passive: true });
+      this.drawerListEl.addEventListener(
+        'pointerdown',
+        (e) => {
+          // 点击句子条目用于跳转时间轴，不触发 5 秒锁定
+          if ((e.target as HTMLElement | null)?.closest?.('.drawer-item')) return;
+          onDirectUserInput();
+        },
+        { passive: true }
+      );
+      this.drawerListEl.addEventListener('touchstart', onDirectUserInput, { passive: true });
     }
 
     // 抽屉回位快捷按钮 (点击立即平滑回到当前正在说的句子)
