@@ -219,6 +219,21 @@ function check(name, cond, detail) {
   check('youtube-bridge 确认播放器 API 就绪并按 addEventListener 引用去重、且广告期间跳过模拟点击',
     bridgeSrc.includes('attachedPlayerHandlers.get(player) === player.addEventListener') &&
     bridgeSrc.includes('if (isAdPlaying()) return;'));
+
+  const bgSrc = fs.readFileSync(path.resolve(dir, '../entrypoints/background.ts'), 'utf8');
+  const optionsHtml = fs.readFileSync(path.resolve(dir, '../entrypoints/options/index.html'), 'utf8');
+  check('retranslateIncludesAi 默认 true 且保留显式 false',
+    sanitizeSettings({}).retranslateIncludesAi === true &&
+    sanitizeSettings({ retranslateIncludesAi: false }).retranslateIncludesAi === false);
+  check('background 清空缓存后广播 AI_TRACK_CLEARED 与 SENTENCE_CACHE_CLEARED，且 content 处理并同步清理内存',
+    bgSrc.includes("type: 'AI_TRACK_CLEARED'") &&
+    bgSrc.includes("type: 'SENTENCE_CACHE_CLEARED'") &&
+    contentSrc.includes("message.type === 'AI_TRACK_CLEARED'") &&
+    contentSrc.includes('EphemeralSubtitleStore.dropMemory'));
+  check('详细设置页包含 retranslateIncludesAi 开关且 reTranslateAll 支持重译 AI 精翻',
+    optionsHtml.includes('data-setting="retranslateIncludesAi"') &&
+    contentSrc.includes('shouldRetranslateAi') &&
+    contentSrc.includes('handleRequestAiSubtitles'));
 }
 
 console.log(`\n汇总: ${passed} 通过, ${failed} 失败`);

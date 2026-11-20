@@ -286,9 +286,9 @@ export class EphemeralSubtitleStore {
   }
 
   /**
-   * 彻底删除：内存 + IndexedDB（「清空 AI 字幕缓存」按钮用）
+   * 仅清理页内内存镜像与防抖落盘定时器（用于收到后台清空广播后同步清内存，避免 pagehide 时把旧缓存写回 IDB）
    */
-  public static async clear(videoId?: string): Promise<number> {
+  public static dropMemory(videoId?: string): void {
     if (videoId) {
       for (const key of this.keysOfVideo(videoId)) {
         const timer = this.flushTimers.get(key);
@@ -299,6 +299,23 @@ export class EphemeralSubtitleStore {
         this.createdAtByKey.delete(key);
       }
       this.latestMetaByVideo.delete(videoId);
+      return;
+    }
+
+    for (const timer of this.flushTimers.values()) clearTimeout(timer);
+    this.flushTimers.clear();
+    this.memoryCache.clear();
+    this.metaByKey.clear();
+    this.latestMetaByVideo.clear();
+    this.createdAtByKey.clear();
+  }
+
+  /**
+   * 彻底删除：内存 + IndexedDB（「清空 AI 字幕缓存」按钮用）
+   */
+  public static async clear(videoId?: string): Promise<number> {
+    if (videoId) {
+      this.dropMemory(videoId);
       const proxied = await proxyToBackground<number>({
         type: 'AI_TRACK_CLEAR',
         payload: { videoId }
@@ -308,12 +325,7 @@ export class EphemeralSubtitleStore {
       return removed;
     }
 
-    for (const timer of this.flushTimers.values()) clearTimeout(timer);
-    this.flushTimers.clear();
-    this.memoryCache.clear();
-    this.metaByKey.clear();
-    this.latestMetaByVideo.clear();
-    this.createdAtByKey.clear();
+    this.dropMemory();
     const proxied = await proxyToBackground<number>({ type: 'AI_TRACK_CLEAR_ALL' });
     return proxied.proxied ? proxied.data : await clearAllAiTracks();
   }

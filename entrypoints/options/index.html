@@ -847,6 +847,19 @@
 
             <div class="row">
               <div class="row-text">
+                <span class="row-title">浮窗「重新翻译」同时作用于 AI 精翻</span>
+                <span class="row-desc">开启后，在视频浮窗点击「重新翻译」且当前存在或正在运行 AI 精翻时，会清空本视频旧 AI 缓存并重新发起全篇精翻；关闭后仅重译普通字幕。</span>
+              </div>
+              <div class="row-control">
+                <label class="switch" aria-label="浮窗重新翻译同时作用于 AI 精翻">
+                  <input type="checkbox" data-setting="retranslateIncludesAi" />
+                  <span class="track"><span class="knob"></span></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
                 <span class="row-title">AI 精翻缓存</span>
                 <span class="row-desc" id="ai-cache-stat">正在统计本地 AI 精翻字幕…</span>
                 <span class="row-note">清空后重新打开视频需要重新精翻，已缓存的普通机翻译文不受影响。</span>

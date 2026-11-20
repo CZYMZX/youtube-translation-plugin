@@ -308,8 +308,54 @@ export default defineContentScript({
           prevScenario !== settings.scenario ||
           prevReasoning !== settings.reasoningEffort
         ) {
-          reTranslateAll();
+          void reTranslateAll(false);
         }
+        return;
+      }
+
+      if (message.type === 'AI_TRACK_CLEARED') {
+        const targetVideoId = typeof message.videoId === 'string' ? message.videoId : '';
+        if (targetVideoId && targetVideoId !== currentVideoId) return;
+
+        aiRunToken++;
+        isFullAiRunning = false;
+        isStartingAiRequest = false;
+        manualResumePromptedKey = '';
+        aiTrackHitLoggedFor = '';
+        EphemeralSubtitleStore.dropMemory(targetVideoId || undefined);
+
+        if (currentSentences.length > 0) {
+          for (const s of currentSentences) {
+            if (s.isAi) {
+              s.translation = undefined;
+              s.status = 'idle';
+              s.isAi = false;
+            }
+          }
+          if (overlay) {
+            overlay.resetAiProgress();
+            overlay.setSentences(currentSentences);
+          }
+          // 保留普通机翻缓存并重新触发队列铺底（确保当前已打开页也立即失去旧 AI 精翻）
+          void hydrateSentencesFromCache().then(() => {
+            startPreTranslationPipeline();
+          });
+        } else if (overlay) {
+          overlay.resetAiProgress();
+        }
+        return;
+      }
+
+      if (message.type === 'SENTENCE_CACHE_CLEARED') {
+        if (currentSentences.length === 0) return;
+        for (const s of currentSentences) {
+          if (!s.isAi) {
+            s.translation = undefined;
+            s.status = 'idle';
+          }
+        }
+        if (overlay) overlay.setSentences(currentSentences);
+        startPreTranslationPipeline();
       }
     });
 
@@ -438,7 +484,7 @@ export default defineContentScript({
             if (sentenceId) {
               retrySingleSentence(sentenceId);
             } else {
-              reTranslateAll();
+              void reTranslateAll(true);
             }
           },
           onRequestAiSubtitles: () => {
@@ -2187,17 +2233,51 @@ export default defineContentScript({
       void restoreAiTrackThenStartPipeline();
     }
 
-    function reTranslateAll() {
+    async function reTranslateAll(fromQuickPanel = false) {
+      const hadOrRunningAi =
+        isFullAiRunning ||
+        isStartingAiRequest ||
+        currentSentences.some((s) => s.isAi === true) ||
+        (!!currentVideoId && !!EphemeralSubtitleStore.load(currentVideoId, aiTrackMeta()));
+      const keepExistingAi = fromQuickPanel && settings?.retranslateIncludesAi === false && hadOrRunningAi;
+      const shouldRetranslateAi =
+        fromQuickPanel && settings?.retranslateIncludesAi !== false && hadOrRunningAi;
+
+      if (keepExistingAi) {
+        // 浮窗重译未开启「作用于 AI 精翻」时，仅重译普通字幕，不中断也不改动 AI 精翻
+        for (const s of currentSentences) {
+          if (!s.isAi) {
+            s.translation = undefined;
+            s.status = 'idle';
+          }
+        }
+        if (overlay) overlay.setSentences(currentSentences);
+        startPreTranslationPipeline();
+        return;
+      }
+
       aiRunToken++;
       isFullAiRunning = false;
+      isStartingAiRequest = false;
       manualResumePromptedKey = '';
+
       if (overlay) overlay.resetAiProgress();
       for (const s of currentSentences) {
         s.translation = undefined;
         s.status = 'idle';
         s.isAi = false;
       }
+
       if (overlay) overlay.setSentences(currentSentences);
+
+      if (shouldRetranslateAi && currentVideoId) {
+        aiTrackHitLoggedFor = '';
+        await EphemeralSubtitleStore.clear(currentVideoId);
+        startPreTranslationPipeline();
+        void handleRequestAiSubtitles();
+        return;
+      }
+
       startPreTranslationPipeline();
     }
 

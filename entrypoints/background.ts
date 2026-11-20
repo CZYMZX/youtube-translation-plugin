@@ -348,22 +348,9 @@ export default defineBackground(() => {
         saveStoredSettings(message.payload)
           .then((updated) => {
             const lightSettings = stripCustomFonts(updated);
-            chrome.tabs.query({ url: '*://*.youtube.com/*' }, (tabs) => {
-              for (const tab of tabs) {
-                if (tab.id) {
-                  try {
-                    const result = chrome.tabs.sendMessage(tab.id, {
-                      type: 'SETTINGS_UPDATED',
-                      settings: lightSettings
-                    }) as any;
-                    if (result && typeof result.catch === 'function') {
-                      result.catch(() => {});
-                    }
-                  } catch {
-                    // 目标标签页可能已关闭
-                  }
-                }
-              }
+            broadcastToYouTubeTabs({
+              type: 'SETTINGS_UPDATED',
+              settings: lightSettings
             });
             sendResponse({ success: true, settings: lightSettings });
           })
@@ -375,7 +362,10 @@ export default defineBackground(() => {
 
       case 'CLEAR_SENTENCE_CACHE': {
         clearSentenceCache()
-          .then((ok) => sendResponse({ success: true, data: ok }))
+          .then((ok) => {
+            if (ok) broadcastToYouTubeTabs({ type: 'SENTENCE_CACHE_CLEARED' });
+            sendResponse({ success: true, data: ok });
+          })
           .catch((err) => sendResponse({ success: false, error: err?.message || 'Clear failed' }));
         return true;
       }
@@ -403,14 +393,22 @@ export default defineBackground(() => {
       case 'AI_TRACK_CLEAR': {
         const videoId = String(message.payload?.videoId || '');
         clearAiTrack(videoId)
-          .then((removed) => sendResponse({ success: true, data: removed }))
+          .then((removed) => {
+            if (videoId) {
+              broadcastToYouTubeTabs({ type: 'AI_TRACK_CLEARED', videoId });
+            }
+            sendResponse({ success: true, data: removed });
+          })
           .catch((err) => sendResponse({ success: false, error: err?.message || 'Clear failed' }));
         return true;
       }
 
       case 'AI_TRACK_CLEAR_ALL': {
         clearAllAiTracks()
-          .then((removed) => sendResponse({ success: true, data: removed }))
+          .then((removed) => {
+            broadcastToYouTubeTabs({ type: 'AI_TRACK_CLEARED' });
+            sendResponse({ success: true, data: removed });
+          })
           .catch((err) => sendResponse({ success: false, error: err?.message || 'Clear all failed' }));
         return true;
       }
@@ -435,3 +433,20 @@ export default defineBackground(() => {
     }
   });
 });
+
+/** 向所有已打开的 YouTube 标签页广播扩展后台状态变更（设置更新 / 缓存清空等） */
+function broadcastToYouTubeTabs(message: Record<string, unknown>): void {
+  chrome.tabs.query({ url: '*://*.youtube.com/*' }, (tabs) => {
+    for (const tab of tabs) {
+      if (!tab.id) continue;
+      try {
+        const result = chrome.tabs.sendMessage(tab.id, message) as unknown as Promise<unknown> | undefined;
+        if (result && typeof result.catch === 'function') {
+          result.catch(() => {});
+        }
+      } catch {
+        // 目标标签页可能已关闭或尚未注入内容脚本
+      }
+    }
+  });
+}

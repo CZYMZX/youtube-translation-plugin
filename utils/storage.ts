@@ -338,6 +338,7 @@ export function sanitizeSettings(raw: Partial<ExtensionSettings> | undefined): E
   if (!VALID_AI_RESUME_MODES.includes(merged.aiResumeMode as any)) {
     merged.aiResumeMode = 'manual';
   }
+  merged.retranslateIncludesAi = merged.retranslateIncludesAi !== false;
 
   /* ══════════════════ 任务四：厂牌维度的 Key / 端点（含老数据迁移） ══════════════════
    * 为什么要有这一层：Key 必须跟着**厂牌**走（Claude / 通义 / Kimi / GLM 的 service 都是

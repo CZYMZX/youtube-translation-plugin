@@ -395,6 +395,13 @@ export interface ExtensionSettings {
   aiResumeMode?: 'auto' | 'manual';
 
   /**
+   * 浮窗面板点击「重新翻译」时，是否同时作用于 AI 精翻（默认 true）。
+   * - true：若当前视频存在或正在运行 AI 精翻，会清空本视频旧 AI 缓存并重新发起全篇 AI 精翻；
+   * - false：仅重译普通字幕，不改动已完成的 AI 精翻字幕。
+   */
+  retranslateIncludesAi?: boolean;
+
+  /**
    * v0.5.0 歌词轨卡拉OK逐字点亮（**默认 true = 自动适配，由检测结果驱动**）。
    *
    * v0.5.0 起不再是"用户手动开的功能"，而是**自动检测**：
@@ -526,6 +533,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   /* 需求 7：AI 精翻字幕默认保留 30 天、续翻默认手动（不擅自烧 token） */
   aiCacheTtlHours: 720,
   aiResumeMode: 'manual',
+  retranslateIncludesAi: true,
   /* v0.5.0：歌词轨卡拉OK改为**自动检测**（默认 true = 允许自动适配）。
      只有在「歌词轨 + 确有当前字高亮」同时成立时才会启用；关掉它即强制回到 0.4.3 行为。 */
   lyricKaraoke: true,
