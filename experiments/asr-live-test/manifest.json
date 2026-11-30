@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "YT 实时听译测试台 (ASR + Live)",
+  "version": "0.2.0",
+  "description": "独立测试插件：无字幕 ASR 回退 + 直播实时翻译。与主插件无代码共享，可单独加载。",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAziVDWPPR34U9nXetyt8JxrUzaefOYbQ5Zsul6dfXDXgd/6HYhWEPWDGWJZVmtaAnnh+vuH2NgkmsGoZC5dFxvxzUFIAqZOR4T2+i9oSCafwwNmnSaw43nyOc/p8ouezeZGGsaNLX9sg7c95VlKfuTLUBxs0PP8kk4qTnjqwtfu6cBmd3PVjGS0HCMSxxUj5m0CyWS2tC0JuBfCCdaBzS0Q6MSi3gNQgbImiDZfHn1pTD1B5PiZszaUCAqBBYLqpazeci/CAmQxpPgWVt6bnnyYw7DGSvJncVhjgJFZi7CUPoX1EAVMyFLBU/GWjPqgkBuRYiHpS+zzn/WGk8hN9DCwIDAQAB",
+  "permissions": ["storage", "tabCapture", "offscreen", "activeTab", "nativeMessaging"],
+  "host_permissions": [
+    "*://*.youtube.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "实时听译测试台"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["injected.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    }
+  ]
+}

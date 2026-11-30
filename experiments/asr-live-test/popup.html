@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>实时听译测试台</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <h1>实时听译测试台</h1>
+      <span id="ver">v0.2.0</span>
+    </header>
+
+    <section class="status">
+      <div class="row"><span>当前标签页</span><b id="tabInfo">—</b></div>
+      <div class="row"><span>起桥组件</span><b id="compInfo">检测中…</b></div>
+      <div class="row"><span>本地 ASR 桥</span><b id="bridgeInfo">未检测</b></div>
+      <div class="row"><span>ASR 模式</span><b id="modeInfo">—</b></div>
+      <div class="row"><span>采集状态</span><b id="capInfo">未启动</b></div>
+      <div class="row"><span>最近 STT 耗时</span><b id="sttInfo">—</b></div>
+    </section>
+
+    <div class="actions">
+      <button id="startBtn" class="primary">开始听译</button>
+      <button id="stopBtn">停止</button>
+    </div>
+
+    <div class="actions">
+      <button id="bridgeStartBtn" class="primary">启动桥</button>
+      <button id="bridgeStopBtn">停止桥</button>
+      <button id="pingBtn" class="ghost">测桥</button>
+    </div>
+
+    <section class="group">
+      <h2>ASR 节点</h2>
+      <label>预设
+        <select id="nodePreset">
+          <option value="local">本机常驻桥（127.0.0.1:8765）</option>
+          <option value="lan">局域网常驻桥（另一台机器）</option>
+          <option value="crisp">crispasr 直连（Mac mini / 远端 server）</option>
+        </select>
+      </label>
+      <label id="nodeHostRow" hidden>节点地址（host:port）
+        <input id="nodeHost" type="text" placeholder="192.168.2.7:8080" />
+      </label>
+      <button id="applyNodeBtn" class="ghost">应用节点</button>
+    </section>
+
+    <section class="group">
+      <h2>语音识别</h2>
+      <label>引擎
+        <select id="sttEngine">
+          <option value="bridge">本地桥（crispasr + Qwen3-ASR）</option>
+          <option value="openai">OpenAI 兼容 /audio/transcriptions</option>
+        </select>
+      </label>
+      <label id="bridgeRow">桥地址
+        <input id="bridgeUrl" type="text" placeholder="http://127.0.0.1:8765" />
+      </label>
+      <label id="openaiRow" hidden>STT 端点根路径
+        <input id="openaiBaseUrl" type="text" placeholder="https://api.openai.com/v1" />
+      </label>
+      <label id="openaiKeyRow" hidden>STT Key
+        <input id="openaiKey" type="password" placeholder="sk-...（crispasr 直连可留空）" />
+      </label>
+      <label id="sttModelRow" hidden>STT 模型
+        <input id="sttModel" type="text" placeholder="whisper-1" />
+      </label>
+      <div class="two">
+        <label>识别语言
+          <input id="sttLang" type="text" placeholder="zh / ja / en" />
+        </label>
+        <label>静音切分
+          <input id="vadSilenceMs" type="number" min="300" max="2000" step="50" />
+        </label>
+      </div>
+      <label>片长上限 (ms)
+        <input id="chunkMs" type="number" min="1200" max="6000" step="100" />
+      </label>
+    </section>
+
+    <section class="group">
+      <h2>翻译</h2>
+      <label>端点
+        <input id="llmBaseUrl" type="text" placeholder="https://api.deepseek.com/v1" />
+      </label>
+      <label>Key
+        <input id="llmKey" type="password" placeholder="sk-..." />
+      </label>
+      <div class="two">
+        <label>模型
+          <input id="llmModel" type="text" placeholder="deepseek-chat" />
+        </label>
+        <label>目标语言
+          <input id="targetLang" type="text" placeholder="简体中文" />
+        </label>
+      </div>
+      <label>每批句数
+        <input id="translateBatch" type="number" min="1" max="3" step="1" />
+      </label>
+    </section>
+
+    <section class="group">
+      <h2>调试</h2>
+      <label class="check">
+        <input id="forceAsr" type="checkbox" />
+        <span>强制 ASR（忽略 CC 字幕，用来单独验证无字幕路径）</span>
+      </label>
+    </section>
+
+    <div class="actions">
+      <button id="saveBtn" class="primary">保存设置</button>
+      <button id="diagBtn">诊断</button>
+    </div>
+
+    <pre id="log" class="log"></pre>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

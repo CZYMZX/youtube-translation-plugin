@@ -1,0 +1,17 @@
+{
+  "name": "yt-asr-live-testext",
+  "version": "0.1.0",
+  "private": true,
+  "description": "独立测试插件：无字幕 ASR 回退 + 直播实时翻译（零构建，直接加载解压目录）",
+  "scripts": {
+    "test": "node test/cues.selftest.js && node test/audio.selftest.js && node test/bridge.selftest.js && node test/native-host.selftest.js",
+    "test:cues": "node test/cues.selftest.js",
+    "test:audio": "node test/audio.selftest.js",
+    "test:bridge": "node test/bridge.selftest.js",
+    "test:native": "node test/native-host.selftest.js",
+    "test:native:e2e": "node test/native-host.selftest.js --e2e",
+    "smoke": "node test/smoke.mjs",
+    "test:lan": "node test/lan-latency.mjs",
+    "bridge": "node bridge/server.js"
+  }
+}

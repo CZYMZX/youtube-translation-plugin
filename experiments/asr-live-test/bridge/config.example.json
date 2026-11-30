@@ -1,0 +1,18 @@
+{
+  "mode": "persistent",
+  "port": 8765,
+  "host": "127.0.0.1",
+  "asrPort": 8080,
+  "hotwords": [],
+  "warmup": true,
+  "crispasr": {
+    "exe": "<PATH_TO_CRISPASR>/crispasr.exe",
+    "model": "<PATH_TO_MODEL>/qwen3-asr-1.7b-q4_k.gguf",
+    "backend": "qwen3-1.7b",
+    "gpu": true,
+    "threads": 4
+  },
+  "defaultLang": "zh",
+  "timeoutMs": 20000,
+  "keepTempFiles": false
+}
