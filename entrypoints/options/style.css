@@ -1895,6 +1895,7 @@ select.gloss-input option {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
   padding: 8px 9px 8px 11px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
@@ -1940,6 +1941,7 @@ select.gloss-input option {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 
 .pack-item-name {

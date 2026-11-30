@@ -39,7 +39,7 @@
   --text-body: #d4d4d8;
   --text-sub: #a1a1aa;
   --text-muted: #a1a1aa;
-  --text-dim: #71717a;
+  --text-dim: #82828c;
 
   /* ── 圆角收敛为三档：卡片 12 / 控件 8 / 胶囊 999 ── */
   --radius-lg: 12px;
@@ -505,6 +505,8 @@ input:checked + .slider:before {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .ai-accordion-icon {
@@ -521,6 +523,8 @@ input:checked + .slider:before {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .ai-accordion-title {
@@ -532,12 +536,16 @@ input:checked + .slider:before {
 .ai-accordion-desc {
   font-size: 10.5px;
   color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-accordion-right {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex-shrink: 0;
 }
 
 .ai-accordion-arrow {
@@ -1174,12 +1182,17 @@ label {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .glossary-ja {
   color: var(--text-main);
   font-size: 12px;
+  min-width: 0;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1192,6 +1205,7 @@ label {
 .glossary-zh {
   color: #7dd3fc;
   font-size: 12px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1489,19 +1503,39 @@ label {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.pack-preview-hit {
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
 }
 
 .pack-name-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+.pack-name-row .badge {
+  flex-shrink: 0;
 }
 
 .pack-name {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-main);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

@@ -642,13 +642,17 @@ function shouldInsertSpace(prev: string, curr: string): boolean {
   if (/^[.,!?;:%)\]}、。，！？：；）】」』…]/.test(curr)) return false;
   // 左括号后不加空格
   if (/[(\[{（【「『]$/.test(prev)) return false;
-  // CJK 字符/标点之间不加空格
-  if (isCjkOrCjkPunct(prev) && isCjkOrCjkPunct(curr)) return false;
+  // CJK 字符/标点之间不加空格（仅看拼接边界的 prev 末字符与 curr 首字符）
+  const prevChars = Array.from(prev.trimEnd());
+  const currChars = Array.from(curr.trimStart());
+  const prevLast = prevChars[prevChars.length - 1] ?? '';
+  const currFirst = currChars[0] ?? '';
+  if (isCjkOrCjkPunct(prevLast) && isCjkOrCjkPunct(currFirst)) return false;
   return true;
 }
 
 function isCjkOrCjkPunct(str: string): boolean {
-  return /[\u3041-\u3096\u30a1-\u30fa\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff65]/.test(str);
+  return /[\u3041-\u3096\u30a1-\u30fa\u30fc\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uff01-\uff65]/.test(str);
 }
 
 /**
@@ -968,20 +972,22 @@ export function segmentCaptionTokens(
     ) {
       shouldBreak = true;
     }
-    // ── 规则 6 (日语专属): 句末助词/敬语结语 + 轻停顿或新句叹词 ──
+    // ── 规则 6 (日语专属): 句末助词/敬语结语 + 轻停顿或新句叹词（防劈词守卫下不强切） ──
     else if (
       profile.useJapaneseGrammar &&
       containsCjk &&
+      !wordSplitGuard &&
       endsWithJapaneseTerminal(token.text) &&
       groupCharLength >= profile.jaTerminalMinChars &&
       (gap >= 160 || isNextCjkStarter)
     ) {
       shouldBreak = true;
     }
-    // ── 规则 7 (日语专属): 接续助词（けど/から/ので…）+ 中等停顿 ──
+    // ── 规则 7 (日语专属): 接续助词（けど/から/ので…）+ 中等停顿（防劈词守卫下不强切） ──
     else if (
       profile.useJapaneseGrammar &&
       containsCjk &&
+      !wordSplitGuard &&
       endsWithJapaneseConnector(token.text) &&
       groupCharLength >= 12 &&
       gap >= 200
@@ -1057,16 +1063,17 @@ export function segmentCaptionTokens(
         if (next && gapToNext <= 900) {
           const nextRawTokens = next.rawTokens || [];
           const mergedStart = Math.min(cur.start, next.start);
+          const mergedEnd = Math.max(cur.end, next.end);
           // 上限拒绝：cur 与 next 各自保留为独立句（内容不丢、不新造碎片），也不再改投上一句
           // ——否则只是把超长从「后一句」转移到「前一句」，闸门形同虚设。
-          if (fitsMergeCeiling(curRawTokens, nextRawTokens, mergedStart, next.end)) {
+          if (fitsMergeCeiling(curRawTokens, nextRawTokens, mergedStart, mergedEnd)) {
             // 并入下一句
             const joinedTokens = [...curRawTokens, ...nextRawTokens];
             const joinedText = polishSentenceText(joinedTokens, autoPunctuation, lang);
             const mergedSentence: SubtitleSentence = {
               id: 0,
               start: mergedStart,
-              end: next.end,
+              end: mergedEnd,
               text: joinedText,
               rawTokens: joinedTokens,
               status: 'idle'

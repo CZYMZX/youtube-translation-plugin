@@ -135,7 +135,7 @@ const backgroundTs = read('../entrypoints/background.ts');
 check('设置页直连 utils/storage 的读写函数',
   /import \{[^}]*getStoredSettings[^}]*saveStoredSettings[^}]*\} from '\.\.\/\.\.\/utils\/storage'/.test(ts));
 check('弹窗经 background 走同一个 utils/storage',
-  /chrome\.runtime\.sendMessage\(\{ type: 'GET_SETTINGS'/.test(popupTs)
+  /(?:safeSendMessage(?:<[^>]+>)?|chrome\.runtime\.sendMessage)\(\{\s*type:\s*'GET_SETTINGS'/.test(popupTs)
   && /import \{[^}]*getStoredSettings[^}]*\} from '\.\.\/utils\/storage'/.test(backgroundTs)
   && /case 'GET_SETTINGS'/.test(backgroundTs) && /case 'SAVE_SETTINGS'/.test(backgroundTs));
 // 键名只定义一份：页面里最多出现 onChanged 守卫那一处引用，不许再定义副本
@@ -938,7 +938,7 @@ const headerSrc = (ts.match(/const TEMPLATE_HEADER = \[[\s\S]*?\]\.join\('\\n'\)
 
 check('模板正文不写死在 HTML 里（只在 main.ts 的常量函数里）',
   !html.includes('不要解释') && !html.includes('不要 markdown 代码块围栏')
-  && !/\| ja \| ✅ \| 1~60 字 \|/.test(html)
+  && !/\| ja \| (?:✅|必填) \| 1~60 字 \|/.test(html)
   && glossTpl.length > 0 && sceneTpl.length > 0);
 check('模板首行是留空的「# 需求：」',
   /const TEMPLATE_HEADER = \[\s*'# 需求：'/.test(headerSrc)
@@ -962,7 +962,7 @@ check('翻译场景模板的字段表与文档一致', docFieldBody.length === 5
 check('两份模板确实是两份（术语库 entries / 场景 hint + prompt 不得互串）',
   /entries/.test(glossTpl) && !/entries/.test(sceneTpl)
   && /hint/.test(sceneTpl) && !/\bhint\b/.test(glossTpl)
-  && /ja \| ✅/.test(glossTpl) && !/ja \| ✅/.test(sceneTpl));
+  && /ja \| 必填/.test(glossTpl) && !/ja \| 必填/.test(sceneTpl));
 check('两份模板都带一个最小可用的输出示例',
   /"entries":\[\{/.test(glossTpl) && /"prompt":"你是一位/.test(sceneTpl));
 check('两份模板的示例 JSON 都能被 JSON.parse', (() => {

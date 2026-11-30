@@ -24,7 +24,6 @@ import {
   type AiResumePlan,
   type AiTrackRecord
 } from '../../utils/ai-track-cache';
-import { getCachedSentencesBatch, buildSentenceCacheKey } from '../../utils/db-cache';
 import {
   detectLyricTrack,
   detectKaraokeHighlight,
@@ -47,7 +46,7 @@ export default defineContentScript({
   runAt: 'document_idle',
   main() {
     console.log(
-      '%c[YT-Sub-Translator v0.6.1]%c Content-script active (Immersive Translate Mode)',
+      '%c[YT-Sub-Translator v0.6.2]%c Content-script active (Immersive Translate Mode)',
       'background:#2563eb;color:#fff;font-weight:bold;padding:2px 6px;border-radius:3px',
       'color:#16a34a;font-weight:bold;margin-left:4px'
     );
@@ -191,6 +190,7 @@ export default defineContentScript({
     let lastAttachedSentences: SubtitleSentence[] | null = null;
     /** 必须在启动探测（handleVideoChange / detectCurrentVideoAndLoad）之前声明，避免 TDZ 崩溃 */
     let isStartingAiRequest = false;
+    let aiStartToken = 0;
     let manualResumePromptedKey = '';
     let lastDomCaptionText = '';
 
@@ -318,6 +318,7 @@ export default defineContentScript({
         if (targetVideoId && targetVideoId !== currentVideoId) return;
 
         aiRunToken++;
+        aiStartToken++;
         isFullAiRunning = false;
         isStartingAiRequest = false;
         manualResumePromptedKey = '';
@@ -337,8 +338,10 @@ export default defineContentScript({
             overlay.setSentences(currentSentences);
           }
           // 保留普通机翻缓存并重新触发队列铺底（确保当前已打开页也立即失去旧 AI 精翻）
+          const clearedSessionId = videoSessionId;
           void hydrateSentencesFromCache().then(() => {
-            startPreTranslationPipeline();
+            if (contextInvalidated || clearedSessionId !== videoSessionId) return;
+            startPreTranslationPipeline(true);
           });
         } else if (overlay) {
           overlay.resetAiProgress();
@@ -355,7 +358,7 @@ export default defineContentScript({
           }
         }
         if (overlay) overlay.setSentences(currentSentences);
-        startPreTranslationPipeline();
+        startPreTranslationPipeline(true);
       }
     });
 
@@ -682,7 +685,9 @@ export default defineContentScript({
       lastCaptionTokenCount = 0;
       trackCascadeActive = false;
       aiRunToken++;
+      aiStartToken++;
       isFullAiRunning = false;
+      isStartingAiRequest = false;
       manualResumePromptedKey = '';
       if (translationQueue) translationQueue.setSentences([]);
       if (overlay) {
@@ -725,7 +730,9 @@ export default defineContentScript({
       lastAttachedSentences = null;
       // 让正在执行的 AI 全篇精翻立即失效，避免把上一部视频的译文写到新视频缓存里
       aiRunToken++;
+      aiStartToken++;
       isFullAiRunning = false;
+      isStartingAiRequest = false;
       manualResumePromptedKey = '';
       watchdogRearms = 0;
       if (translationQueue) translationQueue.setSentences([]);
@@ -885,7 +892,9 @@ export default defineContentScript({
       currentLoadingTrackUrl = '';
       // 让正在跑的 AI 全篇循环在下一个 await 处立即退出，不会把失败结果写进本地缓存
       isFullAiRunning = false;
+      isStartingAiRequest = false;
       aiRunToken++;
+      aiStartToken++;
 
       // 4. 只提示一次：复用浮层既有的 toast（没有浮层时退化为上面那条 console.warn）
       if (overlay) {
@@ -1095,6 +1104,19 @@ export default defineContentScript({
       }
     }
 
+    function isTrackUrlForVideo(baseUrl: unknown, videoId: string): boolean {
+      if (typeof baseUrl !== 'string' || !baseUrl) return false;
+      if (!videoId) return true;
+      try {
+        const parsed = new URL(baseUrl, window.location.origin);
+        const vParam = parsed.searchParams.get('v');
+        return !vParam || vParam === videoId;
+      } catch {
+        const match = baseUrl.match(/[?&]v=([^&]+)/);
+        return !match?.[1] || match[1] === videoId;
+      }
+    }
+
     function scanTracksFromDomScripts(): YouTubeCaptionTrack[] | null {
       const scripts = document.querySelectorAll('script');
       for (const s of scripts) {
@@ -1105,7 +1127,9 @@ export default defineContentScript({
             if (!arrayText) continue;
             const tracks = JSON.parse(arrayText);
             if (Array.isArray(tracks) && tracks.length > 0) {
-              return tracks;
+              // 过滤首屏旧视频残留的静态轨道，避免 SPA 切换后误返回上一视频字幕并跳过 youtubei 兜底
+              const scoped = tracks.filter((t) => isTrackUrlForVideo(t?.baseUrl, currentVideoId));
+              if (scoped.length > 0) return scoped;
             }
           } catch (e) {
             console.warn('[YT-Sub-Translator] DOM 字幕轨解析失败，跳过该 script:', e);
@@ -1142,11 +1166,16 @@ export default defineContentScript({
           currentSourceLang = sourceLang;
         }
 
-        const newVid =
-          (videoData && typeof videoData.video_id === 'string' && videoData.video_id) ||
-          getVideoIdFromUrl();
+        const urlVid = getVideoIdFromUrl();
+        const playerVid =
+          videoData && typeof videoData.video_id === 'string' ? videoData.video_id : '';
+        const newVid = urlVid || playerVid;
         if (newVid && newVid !== currentVideoId) {
           handleVideoChange(newVid);
+        }
+        // SPA 切换瞬间播放器仍可能滞留旧视频 video_id，直接丢弃该帧避免旧轨道串台
+        if (urlVid && playerVid && playerVid !== urlVid) {
+          return;
         }
 
         if (Array.isArray(tracks) && tracks.length > 0) {
@@ -1162,8 +1191,6 @@ export default defineContentScript({
            * 只是「还没准备好」。所以只有**播放器自报的 video_id 与地址栏一致**时才认账，
            * 否则会把真正有字幕的视频误判成无轨（实测会把 SPA 跳过去的视频打成 0 句）。
            */
-          const urlVid = getVideoIdFromUrl();
-          const playerVid = typeof videoData?.video_id === 'string' ? videoData.video_id : '';
           if (urlVid && playerVid && playerVid === urlVid) {
             markNoTracksConfirmed(urlVid, 'MAIN world confirmed no tracks');
           }
@@ -1275,18 +1302,26 @@ export default defineContentScript({
       }
     };
 
+    const scheduleNavigationSync = (delayMs: number) => {
+      const t = setTimeout(() => {
+        videoBurstTimers.delete(t);
+        triggerNavigationSync();
+      }, delayMs);
+      videoBurstTimers.add(t);
+    };
+
     window.addEventListener('yt-navigate-start', triggerNavigationSync);
     window.addEventListener('yt-navigate-finish', () => {
       triggerNavigationSync();
-      setTimeout(triggerNavigationSync, 200);
-      setTimeout(triggerNavigationSync, 600);
-      setTimeout(triggerNavigationSync, 1500);
+      scheduleNavigationSync(200);
+      scheduleNavigationSync(600);
+      scheduleNavigationSync(1500);
     });
     window.addEventListener('yt-page-data-updated', triggerNavigationSync);
     window.addEventListener('spfdone', triggerNavigationSync);
     window.addEventListener('popstate', () => {
       triggerNavigationSync();
-      setTimeout(triggerNavigationSync, 300);
+      scheduleNavigationSync(300);
     });
 
     function sortCaptionTracks(
@@ -1349,6 +1384,8 @@ export default defineContentScript({
      */
     function handleCaptionTracks(tracks: YouTubeCaptionTrack[], sourceLang = '') {
       if (!tracks || tracks.length === 0) return;
+      const scopedTracks = tracks.filter((t) => isTrackUrlForVideo(t?.baseUrl, currentVideoId));
+      if (scopedTracks.length === 0) return;
       // 分段恢复期间必须放行：候选轨是唯一能整轨拿到数据的既有通道（见 reloadPartialCaption）
       if (currentSentences.length > 0 && !captionDataIncomplete) return;
       // 单飞：同一时刻只允许一条候选音轨瀑布，避免重复广播造成 N 倍并发请求
@@ -1359,11 +1396,11 @@ export default defineContentScript({
       const inferredSourceLang =
         sourceLang ||
         currentSourceLang ||
-        (tracks.find((t) => t.kind === 'asr')?.languageCode || '');
+        (scopedTracks.find((t) => t.kind === 'asr')?.languageCode || '');
       if (inferredSourceLang) currentSourceLang = inferredSourceLang;
 
       const candidateTracks = sortCaptionTracks(
-        tracks,
+        scopedTracks,
         inferredSourceLang,
         settings.targetLang
       );
@@ -2126,7 +2163,18 @@ export default defineContentScript({
      * 命中会打一行日志，每部视频只打一次。
      */
     async function applyCachedAiTrack(): Promise<AiResumePlan | null> {
+      const sessionId = videoSessionId;
+      const targetSentences = currentSentences;
+      const targetVideoId = currentVideoId;
       const record = await resolveCachedAiRecord();
+      if (
+        contextInvalidated ||
+        sessionId !== videoSessionId ||
+        targetSentences !== currentSentences ||
+        targetVideoId !== currentVideoId
+      ) {
+        return null;
+      }
       if (!record) return null;
 
       const plan = planResume(record, currentSentences, {
@@ -2171,24 +2219,47 @@ export default defineContentScript({
       const sessionId = videoSessionId;
       if (targetSentences.length === 0) return;
       const texts = targetSentences.map((s) => s.text);
-      const cacheKeys = texts.map((t) =>
-        buildSentenceCacheKey(
-          settings.targetLang,
-          t,
-          settings.scenario,
-          settings.reasoningEffort,
-          settings.service,
-          settings.modelName
-        )
-      );
+      const reqSettings = stripCustomFonts(settings);
       try {
-        const cachedMap = await getCachedSentencesBatch(cacheKeys);
-        // 异步读取返回时若已切换视频或重新断句，直接丢弃避免串写
-        if (sessionId !== videoSessionId || targetSentences !== currentSentences) return;
+        const res = await new Promise<{
+          success?: boolean;
+          translations?: Array<string | null>;
+          error?: string;
+        } | null>((resolve) => {
+          safeSendMessage<{
+            success?: boolean;
+            translations?: Array<string | null>;
+            error?: string;
+          }>(
+            {
+              type: 'HYDRATE_SENTENCE_CACHE',
+              payload: {
+                texts,
+                targetLang: reqSettings.targetLang,
+                settings: reqSettings
+              }
+            },
+            (r) => {
+              if (!r.ok) {
+                if (r.reason === 'invalidated') handleContextInvalidated();
+                resolve(null);
+                return;
+              }
+              resolve(r.response || null);
+            }
+          );
+        });
+        // 异步读取返回时若已切换视频、上下文失效或重新断句，直接丢弃避免串写
+        if (contextInvalidated || sessionId !== videoSessionId || targetSentences !== currentSentences) {
+          return;
+        }
+        const translations =
+          res && res.success && Array.isArray(res.translations) ? res.translations : null;
+        if (!translations) return;
         let hitCount = 0;
         for (let i = 0; i < targetSentences.length; i++) {
-          const trans = cachedMap.get(cacheKeys[i]);
-          if (trans && !targetSentences[i].translation) {
+          const trans = translations[i];
+          if (typeof trans === 'string' && trans && !targetSentences[i].translation) {
             targetSentences[i].translation = trans;
             targetSentences[i].status = 'done';
             hitCount++;
@@ -2210,7 +2281,9 @@ export default defineContentScript({
 
     function reSegmentAndReload(rawData: Json3CaptionData) {
       aiRunToken++;
+      aiStartToken++;
       isFullAiRunning = false;
+      isStartingAiRequest = false;
       manualResumePromptedKey = '';
       /* 歌词轨：开关开着且识别成立时按「一行一句 + 多显示窗口」重建；
          关掉卡拉OK开关时仍需执行 cleanLyricCaptionData 避免退化为碎片，并给 ASR 轨补挂逐词时间。 */
@@ -2252,11 +2325,14 @@ export default defineContentScript({
           }
         }
         if (overlay) overlay.setSentences(currentSentences);
-        startPreTranslationPipeline();
+        startPreTranslationPipeline(true);
         return;
       }
 
-      aiRunToken++;
+      const sessionId = videoSessionId;
+      const targetVid = currentVideoId;
+      const runToken = ++aiRunToken;
+      aiStartToken++;
       isFullAiRunning = false;
       isStartingAiRequest = false;
       manualResumePromptedKey = '';
@@ -2270,15 +2346,23 @@ export default defineContentScript({
 
       if (overlay) overlay.setSentences(currentSentences);
 
-      if (shouldRetranslateAi && currentVideoId) {
+      if (shouldRetranslateAi && targetVid) {
         aiTrackHitLoggedFor = '';
         await EphemeralSubtitleStore.clear(currentVideoId);
-        startPreTranslationPipeline();
+        if (
+          contextInvalidated ||
+          sessionId !== videoSessionId ||
+          runToken !== aiRunToken ||
+          targetVid !== currentVideoId
+        ) {
+          return;
+        }
+        startPreTranslationPipeline(true);
         void handleRequestAiSubtitles();
         return;
       }
 
-      startPreTranslationPipeline();
+      startPreTranslationPipeline(true);
     }
 
     function retrySingleSentence(sentenceId: number) {
@@ -2314,7 +2398,7 @@ export default defineContentScript({
       );
     }
 
-    function startPreTranslationPipeline() {
+    function startPreTranslationPipeline(forceResetQueue = false) {
       if (currentSentences.length === 0 || !translationQueue) return;
 
       /**
@@ -2324,10 +2408,10 @@ export default defineContentScript({
        *
        * 歌词轨是 62 句的常驻数组，启动时会被「恢复 AI 整轨」与「重建后重挂」两条链
        * 各挂一次 —— 实测第一个批次（第一句歌词）因此丢掉译文。这里对歌词轨按数组
-       * 引用去重挂载；普通字幕路径保持 0.4.3 原样（每次都重挂）。
+       * 引用去重挂载；清缓存/重译场景（forceResetQueue=true）强制重置代际以拦截旧回包。
        */
       const isKaraoke = currentSentences.some((s) => !!s.karaokeWindows);
-      if (!isKaraoke || lastAttachedSentences !== currentSentences) {
+      if (forceResetQueue || !isKaraoke || lastAttachedSentences !== currentSentences) {
         translationQueue.setSentences(currentSentences);
         lastAttachedSentences = currentSentences;
       }
@@ -2356,12 +2440,13 @@ export default defineContentScript({
       }
 
       isStartingAiRequest = true;
+      const startToken = ++aiStartToken;
       const entryToken = aiRunToken;
       const promptKey = `${currentVideoId}::${settings.targetLang}::${settings.scenario}`;
       try {
         // 先查本地（页内内存 → IndexedDB），已翻部分立刻铺出来
         const plan = await applyCachedAiTrack();
-        if (entryToken !== aiRunToken) return;
+        if (contextInvalidated || entryToken !== aiRunToken) return;
         const action = decideAiRunAction(plan, settings.aiResumeMode);
 
         if (action === 'restore_only' && plan) {
@@ -2388,7 +2473,9 @@ export default defineContentScript({
         manualResumePromptedKey = '';
         await startAiFullTranslation(plan);
       } finally {
-        isStartingAiRequest = false;
+        if (startToken === aiStartToken) {
+          isStartingAiRequest = false;
+        }
       }
     }
 
@@ -2543,10 +2630,23 @@ export default defineContentScript({
      * 清理当前视频的 AI 字幕缓存（内存 + IndexedDB）
      */
     async function handleClearAiSubtitles() {
-      aiRunToken++;
+      if (!currentVideoId) return;
+      const sessionId = videoSessionId;
+      const targetVid = currentVideoId;
+      const entryToken = ++aiRunToken;
+      aiStartToken++;
       isFullAiRunning = false;
+      isStartingAiRequest = false;
       manualResumePromptedKey = '';
       await EphemeralSubtitleStore.clear(currentVideoId);
+      if (
+        contextInvalidated ||
+        sessionId !== videoSessionId ||
+        entryToken !== aiRunToken ||
+        targetVid !== currentVideoId
+      ) {
+        return;
+      }
       aiTrackHitLoggedFor = '';
       for (const s of currentSentences) {
         s.translation = undefined;
@@ -2558,7 +2658,7 @@ export default defineContentScript({
         overlay.resetAiProgress();
         overlay.showToast('已清空当前视频的 AI 字幕缓存');
       }
-      startPreTranslationPipeline();
+      startPreTranslationPipeline(true);
     }
 
     /**

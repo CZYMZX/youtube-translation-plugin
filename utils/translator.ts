@@ -763,6 +763,10 @@ function validateApiBaseUrl(rawUrl: string): string {
   if (parsed.protocol !== 'https:' && !isLocalHttp) {
     throw new Error(`API 端点必须使用 HTTPS 协议（本地调试仅允许 localhost/127.0.0.1）：${rawUrl}`);
   }
+  parsed.username = '';
+  parsed.password = '';
+  parsed.search = '';
+  parsed.hash = '';
   return parsed.toString().replace(/\/+$/, '');
 }
 
@@ -821,11 +825,34 @@ function extractBalancedJsonArray(text: string): RawItem[] | null {
   return null;
 }
 
+/** 剥离成对思索块及孤立 `</think>` 之前残留的思考段落 */
+function stripThinkingContent(rawContent: string): string {
+  const withoutPaired = rawContent.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  // 若直接剥掉成对块后仍能合法解析（例如译文正文刚好含字面量 `</think>`），则不再截断
+  const directCandidate = withoutPaired
+    .replace(/```(?:json)?/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  if (directCandidate.startsWith('[')) {
+    try {
+      if (Array.isArray(JSON.parse(directCandidate))) return withoutPaired;
+    } catch {
+      // 继续尝试孤立 </think> 截断
+    }
+  }
+  const closeTagRe = /<\/think>/gi;
+  let lastCloseEnd = -1;
+  let match: RegExpExecArray | null;
+  while ((match = closeTagRe.exec(withoutPaired)) !== null) {
+    lastCloseEnd = match.index + match[0].length;
+  }
+  return lastCloseEnd !== -1 ? withoutPaired.slice(lastCloseEnd) : withoutPaired;
+}
+
 /** 从模型输出里抠出 JSON 数组；抠不出 → null（交给局部重试，不整批重发） */
 function parseModelJsonArray(rawContent: string): RawItem[] | null {
   if (!rawContent || !rawContent.trim()) return null;
-  const cleaned = rawContent
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+  const cleaned = stripThinkingContent(rawContent)
     .replace(/```(?:json)?/gi, '')
     .replace(/```/g, '')
     .trim();
@@ -859,7 +886,8 @@ function composeLlmSystemPrompt(ctx: LlmCallContext): string {
  * OpenAI / DeepSeek 等兼容接口：一次往返
  */
 async function callOpenAiRaw(items: RetryItem[], ctx: LlmCallContext): Promise<RawItem[] | null> {
-  const { apiKey, service, modelName, reasoningEffort = 'low' } = ctx.settings;
+  const { service, modelName, reasoningEffort = 'low' } = ctx.settings;
+  const apiKey = ctx.settings.apiKey?.trim() || '';
   if (!apiKey) {
     throw new Error('未配置 API Key，请在插件设置中填入');
   }
@@ -869,8 +897,16 @@ async function callOpenAiRaw(items: RetryItem[], ctx: LlmCallContext): Promise<R
     ? baseUrl
     : `${baseUrl}/chat/completions`;
 
-  /* 兜底型号跟 utils/models.ts 的预设首项保持一致：用已下架的型号兜底等于必然 404 */
-  const model = modelName?.trim() || (service === 'deepseek' ? 'deepseek-flash' : 'gpt-6.1-sol');
+  /* 兜底型号优先按 providerId 匹配同协议厂牌默认模型，防止 Claude/Qwen/Kimi/Zhipu 误发 gpt-6.1-sol */
+  const matchedProvider = ctx.settings.providerId ? getProvider(ctx.settings.providerId) : undefined;
+  const providerDefaultModel =
+    matchedProvider && matchedProvider.service === service
+      ? matchedProvider.models[0]?.id
+      : undefined;
+  const model =
+    modelName?.trim() ||
+    providerDefaultModel ||
+    (service === 'deepseek' ? 'deepseek-flash' : 'gpt-6.1-sol');
 
   const payloadItems = buildPayloadItems(items);
   const systemPrompt = composeLlmSystemPrompt(ctx);
@@ -992,23 +1028,45 @@ export async function translateWithLlmChannel(
   } else {
     // 若带了上文参考且模型多吐了包含越界 id 的条目（典型特征：把 contextBefore 也顺延编号译出），
     // 绝不盲目截取 0..count-1（会导致整批向前错位），直接判整批偏移进入单句重试。
+    const parsedIds = raw
+      .map((item) => parseStrictSlotId(item?.id))
+      .filter((id): id is number => id !== null);
+    const maxId = parsedIds.length > 0 ? Math.max(...parsedIds) : -1;
     const hasOutOfRangeId =
       !!options?.contextBefore?.length &&
       raw.length > uncachedTexts.length &&
-      raw.some((item) => {
-        const id = parseStrictSlotId(item?.id);
-        return id !== null && id >= uncachedTexts.length;
-      });
-    if (hasOutOfRangeId) {
+      maxId >= uncachedTexts.length;
+    const isOneBasedOrShifted =
+      !hasOutOfRangeId &&
+      parsedIds.length > 0 &&
+      !parsedIds.includes(0) &&
+      maxId >= uncachedTexts.length;
+    const canNormalizeOneBased =
+      isOneBasedOrShifted &&
+      !options?.contextBefore?.length &&
+      maxId === uncachedTexts.length;
+
+    if (hasOutOfRangeId || (isOneBasedOrShifted && !canNormalizeOneBased)) {
       uncachedTexts.forEach((_, i) => {
-        errors[i] = '疑似上文参考被误译导致编号偏移';
+        errors[i] = hasOutOfRangeId
+          ? '疑似上文参考被误译导致编号偏移'
+          : '疑似 1-based 或越界编号偏移';
       });
       console.warn(
-        `[Translator] 本批 ${uncachedTexts.length} 句返回 ${raw.length} 条且含越界 id（疑似上文参考被顺延译出）` +
+        `[Translator] 本批 ${uncachedTexts.length} 句返回 ${raw.length} 条且含偏移 id（maxId=${maxId}）` +
           (options?.noSentenceRetry ? '，降级链内不重试（失败即进下一级）' : '，转入逐句重试')
       );
     } else {
-      const slots = mapRawItemsToSlots(raw, uncachedTexts.length);
+      const effectiveRaw = canNormalizeOneBased
+        ? raw.map((item) => {
+            const id = parseStrictSlotId(item?.id);
+            return id !== null ? { ...item, id: id - 1 } : item;
+          })
+        : raw;
+      if (canNormalizeOneBased) {
+        console.warn(`[Translator] 检测到 1-based 编号偏移（1..${maxId}），已自动对齐至 0..${maxId - 1}`);
+      }
+      const slots = mapRawItemsToSlots(effectiveRaw, uncachedTexts.length);
       // 条数校验：有上文参考时模型更容易「顺手把上下文也翻了」，
       // 结果就是条目数/槽位对不上 —— 缺槽位一律走既有逐句重试，不猜、不补位。
       const filled = slots.filter((t) => !!t).length;
@@ -1152,7 +1210,20 @@ ${JSON.stringify(payloadItems)}`;
   }
 
   const data = await response.json();
-  return parseModelJsonArray(data.candidates?.[0]?.content?.parts?.[0]?.text || '');
+  const parts = Array.isArray(data?.candidates?.[0]?.content?.parts)
+    ? (data.candidates[0].content.parts as Array<{ text?: unknown; thought?: unknown }>)
+    : [];
+  const answerText = parts
+    .filter((p) => p && p.thought !== true && typeof p.text === 'string')
+    .map((p) => p.text as string)
+    .join('');
+  const fallbackText =
+    answerText ||
+    parts
+      .filter((p) => p && typeof p.text === 'string' && (p.text as string).trim())
+      .map((p) => p.text as string)
+      .join('');
+  return parseModelJsonArray(fallbackText);
 }
 
 /**
@@ -1587,7 +1658,8 @@ export async function translateSentenceBatch(
  * 从 API 接口动态拉取可用模型列表
  */
 export async function fetchAvailableModels(settings: ExtensionSettings): Promise<ModelOption[]> {
-  const { service, apiKey, apiBaseUrl } = settings;
+  const { service } = settings;
+  const apiKey = settings.apiKey?.trim() || '';
   if (!apiKey && service !== 'google') {
     throw new Error('未配置 API Key，请先在上方填入 Key');
   }
@@ -1597,7 +1669,7 @@ export async function fetchAvailableModels(settings: ExtensionSettings): Promise
     const url = 'https://generativelanguage.googleapis.com/v1beta/models';
     const res = await fetchWithTimeout(
       url,
-      { method: 'GET', headers: { 'x-goog-api-key': (apiKey || '').trim() } },
+      { method: 'GET', headers: { 'x-goog-api-key': apiKey } },
       8000
     );
     if (!res.ok) {

@@ -29,6 +29,7 @@ export class ControlBarButtonManager {
   private boundBurstHandler: (() => void) | null = null;
   private boundVisibilityHandler: (() => void) | null = null;
   private boundResizeHandler: (() => void) | null = null;
+  private boundButtonEls = new WeakSet<HTMLElement>();
   private destroyed = false;
 
   constructor(callbacks: ControlButtonCallbacks, initialEnabled = true) {
@@ -37,6 +38,7 @@ export class ControlBarButtonManager {
   }
 
   public init() {
+    this.destroy();
     this.startWatchdog();
   }
 
@@ -104,6 +106,7 @@ export class ControlBarButtonManager {
     if (existing && existing.isConnected) {
       if (this.buttonEl !== existing) {
         this.buttonEl = existing;
+        this.bindButtonEvents(existing);
       }
       this.updateStyle();
       return;
@@ -124,6 +127,35 @@ export class ControlBarButtonManager {
       }
     });
     this.observer.observe(controlsEl, { childList: true });
+  }
+
+  private bindButtonEvents(btn: HTMLElement) {
+    if (this.boundButtonEls.has(btn)) return;
+    this.boundButtonEls.add(btn);
+
+    btn.addEventListener('mouseenter', () => {
+      const inner = btn.querySelector('.yt-sub-btn-inner') as HTMLElement;
+      if (inner) inner.style.transform = 'translateY(-1px) scale(1.1)';
+    });
+    btn.addEventListener('mouseleave', () => {
+      const inner = btn.querySelector('.yt-sub-btn-inner') as HTMLElement;
+      if (inner) inner.style.transform = 'translateY(0) scale(1)';
+    });
+    btn.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      const inner = btn.querySelector('.yt-sub-btn-inner') as HTMLElement;
+      if (inner) inner.style.transform = 'scale(0.92)';
+    });
+    btn.addEventListener('mouseup', () => {
+      const inner = btn.querySelector('.yt-sub-btn-inner') as HTMLElement;
+      if (inner) inner.style.transform = 'translateY(-1px) scale(1.1)';
+    });
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      this.callbacks.onClick();
+    });
   }
 
   private createAndInjectButton(rightControls: HTMLElement) {
@@ -180,29 +212,7 @@ export class ControlBarButtonManager {
       </div>
     `;
 
-    btn.addEventListener('mouseenter', () => {
-      const inner = btn.querySelector('.yt-sub-btn-inner') as HTMLElement;
-      if (inner) inner.style.transform = 'translateY(-1px) scale(1.1)';
-    });
-    btn.addEventListener('mouseleave', () => {
-      const inner = btn.querySelector('.yt-sub-btn-inner') as HTMLElement;
-      if (inner) inner.style.transform = 'translateY(0) scale(1)';
-    });
-    btn.addEventListener('mousedown', (e) => {
-      e.stopPropagation();
-      const inner = btn.querySelector('.yt-sub-btn-inner') as HTMLElement;
-      if (inner) inner.style.transform = 'scale(0.92)';
-    });
-    btn.addEventListener('mouseup', () => {
-      const inner = btn.querySelector('.yt-sub-btn-inner') as HTMLElement;
-      if (inner) inner.style.transform = 'translateY(-1px) scale(1.1)';
-    });
-
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      this.callbacks.onClick();
-    });
+    this.bindButtonEvents(btn);
 
     const refEl =
       rightControls.querySelector('.ytp-subtitles-button') ||

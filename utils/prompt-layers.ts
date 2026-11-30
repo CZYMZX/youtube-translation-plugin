@@ -96,7 +96,17 @@ export const COMMON_RULES = `【通用硬规则·所有场景适用】
  * `AZKi` / `IRyS` 这类拉丁字母原名（它们本就不带括号，仍按「只写一次」处理）。
  * off 档不受影响：off 全段禁括号，这段只在 on 档出现。
  */
-export function buildAnnotationRule(mode: 'off' | 'on' = 'off'): string {
+export function buildAnnotationRule(mode: 'off' | 'on' = 'off', scenario?: string): string {
+  if (scenario === 'music') {
+    if (mode === 'on') {
+      return `【专名书写·「中文译名（日文原文）」（括注已开启·音乐场景）】
+本批术语表已给出的专有名词，按「中文译名（日文原文）」书写：括号内只放日文原词，不放英文、不放罗马字、不加「原文：」前缀（术语块标题里的「不得加注原文」按本条执行）；原文本身就是拉丁字母（如 AZKi、IRyS）时只写一次原名，不再加括号。同一批内同一专名只在首次出现处括注，其后只写译名。
+未命中术语表的专有名词按音乐场景条款保留原文写法，不音译、不意译、不另配目标语言译名，也不附括号原文或罗马字；同一批内写法必须统一。
+译名自带括号时不得叠成两层：中文译名本身已带全角圆括号注释的（如「SC（醒目留言）」），只取括号前的主词再补原文，写成「SC（スパチャ）」，括号里原有的中文解释丢掉（那是给中文读者的说明，不属于译名）。只认全角圆括号（），半角括号、「」『』、方括号都不算注释、不据此拆分。括号内若是不可省略的限定（同名区分、版本或团体归属，如人名「佐藤（声优）」），整条译名保留原样、不再追加原文。怎么分：去掉括号后主词在本批里仍能唯一指向该专名＝解释，可拆；指代会变歧义＝限定，保留。`;
+    }
+    return `【专名书写·音乐场景保留原文（括注已关闭）】
+本批术语表已给出的专有名词直接使用术语表译名，不得再附括号原文、罗马字或英文补充；未命中术语表的专有名词（人名、地名、曲名、作品名、团体与品牌名等）按音乐场景条款保留原文写法，不音译、不意译、不另配目标语言译名或括号注释，同一批内同一专名写法必须统一。`;
+  }
   if (mode === 'on') {
     return `【专名书写·「中文译名（日文原文）」（括注已开启）】
 人名／作品名／技能名／游戏道具名／团体名等专有名词，统一写成「中文译名（日文原文）」：括号内只放日文原词，不放英文、不放罗马字、不加「原文：」之类前缀，也不要写成「中文（英文）」「中文（罗马字）」；同一批内同一专名只在首次出现处括注，其后只写中文译名。
@@ -253,7 +263,7 @@ export function buildPromptLayers(
     // 场景层是唯一可编辑的一层
     layer('scene', persona, true),
     layer('common', COMMON_RULES),
-    layer('annotation', buildAnnotationRule(annotationMode)),
+    layer('annotation', buildAnnotationRule(annotationMode, settings.scenario)),
     layer('asr', buildAsrRule(asrMode)),
     layer('reasoning', buildReasoningGuidance(settings.reasoningEffort))
   ];

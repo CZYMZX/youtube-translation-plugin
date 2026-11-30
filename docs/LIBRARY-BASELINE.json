@@ -1,67 +1,67 @@
 {
   "_comment": "文档基线锚点（自 2026-11-30 起以本 Git 仓库为唯一真相源）。当任何一项落后于实际代码或实测打印项时，`npm run doc:check` 会拦截。",
-  "version": "0.6.1",
-  "tag": "v0.6.1",
-  "commit": "1272877",
+  "version": "0.6.2",
+  "tag": "v0.6.2",
+  "commit": "72e0b4d",
   "updatedAt": "2026-11-30",
-  "printed": 1639,
-  "assertions": 1727,
+  "printed": 1664,
+  "assertions": 1752,
   "docs": [
     {
       "key": "readme",
       "id": "TyCufhJ13SR3Cug0OlmasF",
       "title": "索引 README",
       "syncedAt": "2026-11-30",
-      "syncNote": "0.6.1 基线同步：收口 Git 仓库为唯一真相源，补齐 LICENSE/AGENTS.md/SWARM-ROUTING.md，同步 16 测试/1639 打印项口径"
+      "syncNote": "0.6.2 基线同步：收口 Git 仓库为唯一真相源，补齐 LICENSE/AGENTS.md/SWARM-ROUTING.md，同步 16 测试/1664 打印项口径"
     },
     {
       "key": "task1",
       "id": "pOk3qrm3wPiktNyeZrrbNg",
       "title": "任务一 · 断句引擎",
       "syncedAt": "2026-11-30",
-      "syncNote": "0.6.1 修复语种自动检测双门槛、千分位数字保护、XML/VTT 解析、ASR 预索引与收口防倒序"
+      "syncNote": "0.6.2 修复 lyric-track null 防护与插值、幂等单趟实体解码、VTT cue 内防误吞、日语规则6/7防劈词与长音符边界、ASR 二分查找与大小写兼容"
     },
     {
       "key": "task2",
       "id": "1ZkIMnAE0vPW7NBzkvy4At",
       "title": "任务二 · 翻译场景与提示词",
       "syncedAt": "2026-11-30",
-      "syncNote": "0.6.1 修复端点校验防跨厂牌 Key 泄漏、Gemini Header 鉴权、JSON 严格槽位对齐、Google 免费兜底缓存隔离"
+      "syncNote": "0.6.2 修复 Gemini 思考分片过滤、空模型名按厂牌兜底、1-based 编号安全对齐、music 场景规则去冲突及队列 45s 超时对齐"
     },
     {
       "key": "task3",
       "id": "fHkqs6YpEx3q0K5bgFfkZ5",
       "title": "任务三 · 术语库",
       "syncedAt": "2026-11-30",
-      "syncNote": "0.6.1 修复词包导入防 Prompt 注入、纯 ASCII 词边界检查、保留 needsContext"
+      "syncNote": "0.6.2 修复含空格 ASCII 词边界与序号防误伤、控制字符清洗、Object.hasOwn 防泄露、同包重复 ja 拒收与 loadCustomPacks 容错"
     },
     {
       "key": "task4",
       "id": "MpnoQcELE7apb0wV4RJ2VJ",
       "title": "任务四 · 界面与设置",
       "syncedAt": "2026-11-30",
-      "syncNote": "0.6.1 对齐 Popup/Options 滑块与字段、强化字体上传魔数/0字节校验与落盘、修复逐词高亮与抽屉样式，并补全浮窗重译 AI 精翻开关"
+      "syncNote": "0.6.2 消除规范表彩色 Emoji、修复厂牌 320ms 保存重置折叠与弹层遮挡、统一滑块下限 3000、补齐 380px 防溢出与全套无障碍"
     },
     {
       "key": "task5",
       "id": "AuSu3fhoOc9J4XifcUZOAm",
       "title": "任务五 · 兼容与性能",
       "syncedAt": "2026-11-30",
-      "syncNote": "VSR 声明数仍 0/0；打通 AI 轨跨源 IDB 代理、IPC 剥离大体积字体、修复启动期 TDZ 崩溃、切视频竞态、播放期抽屉 5s 归位与清缓存同步清页内 AI 精翻；重写 .gemini/rules.md 消除冲突"
+      "syncNote": "0.6.2 严守 VSR 0/0；修复 Popup 保存清字体 P0、AI_TRACK_CLEAR 自广播、SPA 静态轨串台、跨源缓存水合、抽屉 90px 偏移与 QuickPanel 自适应裁剪"
     },
     {
       "key": "task6",
       "id": "nFzRljojPWSxIVObyyzrwQ",
       "title": "任务六 · 质量保障与发布",
       "syncedAt": "2026-11-30",
-      "syncNote": "test-v061-fixes.js 增至 33 项回归：16 个测试文件 / 1639 打印项 / 约 1727 断言 / tag v0.6.1；同步 Gitee 与 GitHub 双远端"
+      "syncNote": "0.6.2 test-v061-fixes.js 扩充至 58 项回归（16 文件 / 1664 打印项 / 约 1752 断言），启用 imports:false 消除构建告警并同步双远端"
     },
     {
       "key": "liveTest",
       "id": "YlocANpCcu051UFossyCuM",
       "title": "直播与 ASR · 功能测试（0.5.0）",
       "syncedAt": "2026-11-30",
-      "syncNote": "基线刷新到 v0.6.1；独立原型已计划按 feat/live-asr 分支推进合入"
+      "syncNote": "基线刷新到 v0.6.2；独立原型已合入 feat/live-asr 分支"
     }
   ]
 }

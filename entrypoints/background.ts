@@ -1,9 +1,18 @@
 import { defineBackground } from 'wxt/utils/define-background';
-import type { ExtensionMessage } from '../types';
-import { translateSentenceBatchDetailed, fetchAvailableModels } from '../utils/translator';
+import type { ExtensionMessage, ExtensionSettings } from '../types';
+import {
+  translateSentenceBatchDetailed,
+  fetchAvailableModels,
+  composeSystemPrompt
+} from '../utils/translator';
 import { getStoredSettings, saveStoredSettings, stripCustomFonts } from '../utils/storage';
 import { normalizeCaptionResponse } from '../utils/caption-parser';
-import { clearSentenceCache } from '../utils/db-cache';
+import {
+  clearSentenceCache,
+  getCachedSentencesBatch,
+  buildSentenceCacheKey
+} from '../utils/db-cache';
+import { loadCustomPacks, resolveScenePrompt, hashPrompt, buildGlossaryTag } from '../utils/packs';
 import {
   clearAiTrack,
   clearAllAiTracks,
@@ -73,7 +82,7 @@ async function fetchWithTimeout(
 
 export default defineBackground(() => {
   console.log(
-    '%c[YT-Sub-Translator v0.6.1]%c Background service worker active (Immersive Translate Mode)',
+    '%c[YT-Sub-Translator v0.6.2]%c Background service worker active (Immersive Translate Mode)',
     'background:#2563eb;color:#fff;font-weight:bold;padding:2px 6px;border-radius:3px',
     'color:#16a34a;font-weight:bold;margin-left:4px'
   );
@@ -345,7 +354,12 @@ export default defineBackground(() => {
       }
 
       case 'SAVE_SETTINGS': {
-        saveStoredSettings(message.payload)
+        // 防御性剥离 customFonts：Popup/内容脚本不持有大字体库（默认空数组），避免误把 local 字体库清空
+        const rawPayload =
+          message.payload && typeof message.payload === 'object' ? message.payload : {};
+        const { customFonts: _omitCustomFonts, ...safePayload } =
+          rawPayload as Partial<ExtensionSettings> & Record<string, unknown>;
+        saveStoredSettings(safePayload)
           .then((updated) => {
             const lightSettings = stripCustomFonts(updated);
             broadcastToYouTubeTabs({
@@ -357,6 +371,63 @@ export default defineBackground(() => {
           .catch((err) => {
             sendResponse({ success: false, error: err.message });
           });
+        return true;
+      }
+
+      case 'HYDRATE_SENTENCE_CACHE': {
+        const payload = message.payload || {};
+        const texts = Array.isArray(payload.texts)
+          ? payload.texts.map((t: unknown) => String(t ?? ''))
+          : [];
+        if (texts.length === 0) {
+          sendResponse({ success: true, translations: [] });
+          return false;
+        }
+        const targetLang = String(payload.targetLang || 'zh-CN');
+        const reqSettings = (
+          payload.settings && typeof payload.settings === 'object' ? payload.settings : {}
+        ) as ExtensionSettings;
+        (async () => {
+          try {
+            const custom = await loadCustomPacks();
+            const scenarioId = reqSettings.scenario || 'vtuber';
+            const scenarioTag =
+              typeof payload.scenarioTag === 'string' && payload.scenarioTag
+                ? payload.scenarioTag
+                : `s2.${scenarioId}#${hashPrompt(
+                    composeSystemPrompt(
+                      resolveScenePrompt(scenarioId, custom).prompt,
+                      reqSettings,
+                      targetLang
+                    )
+                  )}`;
+            const glossaryTag =
+              typeof payload.glossaryTag === 'string'
+                ? payload.glossaryTag
+                : reqSettings.glossaryEnabled === false
+                  ? ''
+                  : buildGlossaryTag(reqSettings.glossaryPacks, custom);
+            const service = reqSettings.service || 'google';
+            const reasoning = reqSettings.reasoningEffort || 'low';
+            const modelName = reqSettings.modelName || '';
+            const cacheKeys = texts.map((t: string) =>
+              buildSentenceCacheKey(
+                targetLang,
+                t,
+                scenarioTag,
+                reasoning,
+                service,
+                modelName,
+                glossaryTag
+              )
+            );
+            const cachedMap = await getCachedSentencesBatch(cacheKeys);
+            const translations = cacheKeys.map((k: string) => cachedMap.get(k) ?? null);
+            sendResponse({ success: true, translations });
+          } catch (err: any) {
+            sendResponse({ success: false, error: err?.message || 'Hydrate failed' });
+          }
+        })();
         return true;
       }
 
@@ -392,10 +463,12 @@ export default defineBackground(() => {
 
       case 'AI_TRACK_CLEAR': {
         const videoId = String(message.payload?.videoId || '');
+        const senderTabId = typeof sender.tab?.id === 'number' ? sender.tab.id : undefined;
         clearAiTrack(videoId)
           .then((removed) => {
             if (videoId) {
-              broadcastToYouTubeTabs({ type: 'AI_TRACK_CLEARED', videoId });
+              // 排除发起页：避免 reTranslateAll(true) 清空后立即启动的新任务被自身回传的广播中止
+              broadcastToYouTubeTabs({ type: 'AI_TRACK_CLEARED', videoId }, senderTabId);
             }
             sendResponse({ success: true, data: removed });
           })
@@ -435,10 +508,13 @@ export default defineBackground(() => {
 });
 
 /** 向所有已打开的 YouTube 标签页广播扩展后台状态变更（设置更新 / 缓存清空等） */
-function broadcastToYouTubeTabs(message: Record<string, unknown>): void {
+function broadcastToYouTubeTabs(
+  message: Record<string, unknown>,
+  excludeTabId?: number
+): void {
   chrome.tabs.query({ url: '*://*.youtube.com/*' }, (tabs) => {
     for (const tab of tabs) {
-      if (!tab.id) continue;
+      if (!tab.id || (excludeTabId !== undefined && tab.id === excludeTabId)) continue;
       try {
         const result = chrome.tabs.sendMessage(tab.id, message) as unknown as Promise<unknown> | undefined;
         if (result && typeof result.catch === 'function') {

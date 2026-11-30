@@ -303,6 +303,14 @@ function buildEntries(): GlossaryEntry[] {
 
 export const GLOSSARY: GlossaryEntry[] = buildEntries();
 
+export const GLOSSARY_CATEGORY_LABELS: Record<GlossaryCategory, string> = {
+  talent: '主播',
+  group: '团体',
+  game: '游戏',
+  song: '歌曲',
+  term: '用语'
+};
+
 /**
  * 术语内容指纹（参与翻译缓存键）
  *
@@ -330,11 +338,13 @@ export function hashGlossaryContent(entries: readonly GlossaryEntry[]): string {
     }
   };
   for (const entry of entries) {
+    if (!entry || typeof entry.ja !== 'string' || typeof entry.zh !== 'string') continue;
+    const cat = Object.hasOwn(GLOSSARY_CATEGORY_LABELS, entry.category) ? entry.category : 'term';
     feed(entry.ja);
     feed('\u0001');
     feed(entry.zh);
     feed('\u0001');
-    feed(entry.category);
+    feed(cat);
     feed('\u0001');
     feed(entry.needsContext ? '1' : '0');
     feed('\u0002');
@@ -344,14 +354,6 @@ export function hashGlossaryContent(entries: readonly GlossaryEntry[]): string {
 
 /** VTuber / hololive 包（GLOSSARY）的内容指纹；MC / AI 两包的指纹在 utils/packs.ts 生成 */
 export const GLOSSARY_CONTENT_HASH = hashGlossaryContent(GLOSSARY);
-
-export const GLOSSARY_CATEGORY_LABELS: Record<GlossaryCategory, string> = {
-  talent: '主播',
-  group: '团体',
-  game: '游戏',
-  song: '歌曲',
-  term: '用语'
-};
 
 export interface GlossaryStats {
   total: number;
@@ -400,35 +402,53 @@ export function findGlossaryMatches(texts: string[], limit = 40, source: Glossar
     });
   }
 
-  contextual.sort((a, b) => b.ja.length - a.ja.length);
+  contextual.sort((a, b) => b.ja.trim().length - a.ja.trim().length);
   return contextual.slice(0, Math.max(0, limit));
 }
 
-/** 单个汉字是否属于汉字区（不含假名，假名是日语助词，可作合法边界） */
+/** 单个汉字是否属于汉字区（含日语叠字符 々 与兼容汉字，不含假名，假名是日语助词，可作合法边界） */
 function isKanjiChar(ch: string): boolean {
-  return /[\u3400-\u4dbf\u4e00-\u9fff]/.test(ch);
+  return /[\u3005\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(ch);
 }
 
 function isAsciiWordChar(ch: string): boolean {
-  return /[A-Za-z0-9]/.test(ch);
+  return /[A-Za-z0-9_]/.test(ch);
+}
+
+/** 清洗拼入 System Prompt 的单行字段：剥离 Tab/换行/ASCII与C1控制字符/Unicode行段分隔符 */
+function sanitizePromptField(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[\r\n\t\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
  * 术语命中判断。
- * - 纯 ASCII 字母/数字短术语（如 ARK / TNT / 64.）：左右邻接不得为 ASCII 字母或数字，
- *   避免在 DARK / MARKET / 364.5 等无关英文词或数字中误命中；
+ * - 纯 ASCII 术语（允许含空格/._-，如 ARK / TNT / Among Us / 64.）：起止邻接不得为 ASCII 词字符，
+ *   避免在 DARK / MARKET / within games / Among Us_test 中误命中；对「数字+.」结尾的编号形术语
+ *   （如 64.）额外排除版本号前缀（prev === '.'）与编号列表用法（后接空白+非空正文如「64. 第一项」）；
  * - 多字非纯 ASCII 术语：子串命中即可（长词优先由排序保证）；
  * - 单字术语（土/石/砂/氷/弓/矢/盾/毒）：仅当左右邻接都不是汉字时才算命中，
- *   避免「土曜日」「宝石」「砂漠」这类日常词被误判成方块名。
+ *   避免「土曜日」「宝石」「砂漠」「石々」这类日常词被误判成方块名。
  */
 function containsTerm(haystack: string, key: string): boolean {
-  if (/^[A-Za-z0-9._-]+$/.test(key)) {
+  if (/^[\x20-\x7e]+$/.test(key) && /[A-Za-z0-9]/.test(key)) {
+    const isNumberDotSuffix = /\d\.$/.test(key);
     let index = haystack.indexOf(key);
     while (index !== -1) {
       const prev = index > 0 ? haystack[index - 1] : '';
-      const next = index + key.length < haystack.length ? haystack[index + key.length] : '';
+      const afterIndex = index + key.length;
+      const next = afterIndex < haystack.length ? haystack[afterIndex] : '';
       if (!isAsciiWordChar(prev) && !isAsciiWordChar(next)) {
-        return true;
+        if (isNumberDotSuffix) {
+          const followedByListText = /^[ \t]+\S/.test(haystack.slice(afterIndex));
+          if (prev !== '.' && !followedByListText) {
+            return true;
+          }
+        } else {
+          return true;
+        }
       }
       index = haystack.indexOf(key, index + 1);
     }
@@ -454,11 +474,16 @@ function containsTerm(haystack: string, key: string): boolean {
  */
 export function buildGlossaryPromptBlock(entries: GlossaryEntry[]): string {
   if (entries.length === 0) return '';
-  const lines = entries.map((e) => {
-    const cat = GLOSSARY_CATEGORY_LABELS[e.category] || '用语';
-    const ja = String(e.ja || '').replace(/[\r\n]+/g, ' ').trim();
-    const zh = String(e.zh || '').replace(/[\r\n]+/g, ' ').trim();
-    return `- ${ja} → ${zh}（${cat}）`;
-  });
+  const lines: string[] = [];
+  for (const e of entries) {
+    const cat = Object.hasOwn(GLOSSARY_CATEGORY_LABELS, e.category)
+      ? GLOSSARY_CATEGORY_LABELS[e.category]
+      : '用语';
+    const ja = sanitizePromptField(e.ja);
+    const zh = sanitizePromptField(e.zh);
+    if (!ja || !zh) continue;
+    lines.push(`- ${ja} → ${zh}（${cat}）`);
+  }
+  if (lines.length === 0) return '';
   return `\n【术语库·必须严格采用以下译名，专有名词不得音译或加注原文】\n${lines.join('\n')}`;
 }

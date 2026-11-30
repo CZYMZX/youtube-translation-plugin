@@ -21,7 +21,7 @@
         </div>
       </div>
       <label class="switch" title="全局开启/关闭智能字幕">
-        <input type="checkbox" id="enabled-toggle">
+        <input type="checkbox" id="enabled-toggle" aria-label="全局开启或关闭智能字幕">
         <span class="slider round"></span>
       </label>
     </header>
@@ -76,16 +76,16 @@
           </label>
           <span class="badge" id="reasoning-badge">轻度推理</span>
         </div>
-        <select id="reasoning-select" class="visually-hidden">
+        <select id="reasoning-select" class="visually-hidden" aria-hidden="true" tabindex="-1">
           <option value="none">极速直出 (None)</option>
           <option value="low">轻度推理 (Low)</option>
           <option value="high">深度推理 (High)</option>
         </select>
-        <div class="smooth-switcher" data-target="reasoning-select" data-count="3" style="--count: 3; --active-index: 1;">
+        <div class="smooth-switcher" role="group" aria-label="模型推理思考深度" data-target="reasoning-select" data-count="3" style="--count: 3; --active-index: 1;">
           <div class="switcher-glider" aria-hidden="true"></div>
-          <button type="button" class="switcher-item" data-value="none">极速直出</button>
-          <button type="button" class="switcher-item active" data-value="low">轻度推理</button>
-          <button type="button" class="switcher-item" data-value="high">深度思考</button>
+          <button type="button" class="switcher-item" data-value="none" aria-pressed="false">极速直出</button>
+          <button type="button" class="switcher-item active" data-value="low" aria-pressed="true">轻度推理</button>
+          <button type="button" class="switcher-item" data-value="high" aria-pressed="false">深度思考</button>
         </div>
       </div>
 
@@ -101,7 +101,7 @@
 
       <!-- AI 配置扩展区域 (折叠手风琴卡片) -->
       <div id="ai-config-section" class="card ai-accordion-card hidden">
-        <button type="button" id="ai-accordion-header" class="ai-accordion-header" title="点击展开/收起 API Key 与大模型参数配置">
+        <button type="button" id="ai-accordion-header" class="ai-accordion-header" aria-expanded="false" aria-controls="ai-accordion-body" title="点击展开/收起 API Key 与大模型参数配置">
           <div class="ai-accordion-left">
             <span class="ai-accordion-icon">
               <svg width="15" height="15" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
@@ -124,7 +124,7 @@
             <label for="api-key">API Key</label>
             <div class="input-with-button">
               <input type="password" id="api-key" class="form-input" placeholder="填入 API Key">
-              <button type="button" id="btn-toggle-key" class="btn-sm" title="显示/隐藏 Key">
+              <button type="button" id="btn-toggle-key" class="btn-sm" title="显示/隐藏 Key" aria-label="显示或隐藏 API Key" aria-pressed="false">
                 <svg width="14" height="14" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M24 11C14 11 6 24 6 24s8 13 18 13 18-13 18-13-8-13-18-13z"/>
                   <circle cx="24" cy="24" r="6"/>
@@ -186,7 +186,7 @@
       </div>
 
       <!-- 隐藏的兼容字段：同步当前场景，供既有保存逻辑读取 -->
-      <select id="scenario-select" class="visually-hidden">
+      <select id="scenario-select" class="visually-hidden" aria-hidden="true" tabindex="-1">
         <option value="vtuber">VTuber 虚拟主播直播</option>
         <option value="general">通用日常与访谈</option>
         <option value="science">科普视频</option>
@@ -334,20 +334,20 @@
 
       <div class="form-group">
         <label>断句语言策略</label>
-        <select id="segmentation-language" class="visually-hidden">
+        <select id="segmentation-language" class="visually-hidden" aria-hidden="true" tabindex="-1">
           <option value="auto">自动检测 (推荐)</option>
           <option value="ja">日语语法规则</option>
           <option value="zh">中文标点规则</option>
           <option value="en">英语标点规则</option>
           <option value="generic">通用 (标点+停顿)</option>
         </select>
-        <div class="smooth-switcher" data-target="segmentation-language" data-count="5" style="--count: 5; --active-index: 0;">
+        <div class="smooth-switcher" role="group" aria-label="断句语言策略" data-target="segmentation-language" data-count="5" style="--count: 5; --active-index: 0;">
           <div class="switcher-glider" aria-hidden="true"></div>
-          <button type="button" class="switcher-item active" data-value="auto">自动</button>
-          <button type="button" class="switcher-item" data-value="ja">日语</button>
-          <button type="button" class="switcher-item" data-value="zh">中文</button>
-          <button type="button" class="switcher-item" data-value="en">英语</button>
-          <button type="button" class="switcher-item" data-value="generic">通用</button>
+          <button type="button" class="switcher-item active" data-value="auto" aria-pressed="true">自动</button>
+          <button type="button" class="switcher-item" data-value="ja" aria-pressed="false">日语</button>
+          <button type="button" class="switcher-item" data-value="zh" aria-pressed="false">中文</button>
+          <button type="button" class="switcher-item" data-value="en" aria-pressed="false">英语</button>
+          <button type="button" class="switcher-item" data-value="generic" aria-pressed="false">通用</button>
         </div>
         <div class="range-marks">
           <span>日语用助词语法</span>
@@ -413,29 +413,29 @@
     <div class="tab-content" id="tab-style" role="tabpanel" aria-labelledby="tabbtn-style" tabindex="0">
       <div class="form-group">
         <label>展示内容模式</label>
-        <select id="display-mode" class="visually-hidden">
+        <select id="display-mode" class="visually-hidden" aria-hidden="true" tabindex="-1">
           <option value="bilingual">双语对照 (原文 + 译文)</option>
           <option value="translation_only">仅显示翻译</option>
           <option value="original_only">仅显示断句后原文</option>
         </select>
-        <div class="smooth-switcher" data-target="display-mode" data-count="3" style="--count: 3; --active-index: 0;">
+        <div class="smooth-switcher" role="group" aria-label="展示内容模式" data-target="display-mode" data-count="3" style="--count: 3; --active-index: 0;">
           <div class="switcher-glider" aria-hidden="true"></div>
-          <button type="button" class="switcher-item active" data-value="bilingual">双语对照</button>
-          <button type="button" class="switcher-item" data-value="translation_only">仅译文</button>
-          <button type="button" class="switcher-item" data-value="original_only">仅原文</button>
+          <button type="button" class="switcher-item active" data-value="bilingual" aria-pressed="true">双语对照</button>
+          <button type="button" class="switcher-item" data-value="translation_only" aria-pressed="false">仅译文</button>
+          <button type="button" class="switcher-item" data-value="original_only" aria-pressed="false">仅原文</button>
         </div>
       </div>
 
       <div class="form-group">
         <label>上下排列顺序</label>
-        <select id="layout-order" class="visually-hidden">
+        <select id="layout-order" class="visually-hidden" aria-hidden="true" tabindex="-1">
           <option value="original_top">原文在上，译文在下</option>
           <option value="translation_top">译文在上，原文在下</option>
         </select>
-        <div class="smooth-switcher" data-target="layout-order" data-count="2" style="--count: 2; --active-index: 0;">
+        <div class="smooth-switcher" role="group" aria-label="上下排列顺序" data-target="layout-order" data-count="2" style="--count: 2; --active-index: 0;">
           <div class="switcher-glider" aria-hidden="true"></div>
-          <button type="button" class="switcher-item active" data-value="original_top">原文在上</button>
-          <button type="button" class="switcher-item" data-value="translation_top">译文在上</button>
+          <button type="button" class="switcher-item active" data-value="original_top" aria-pressed="true">原文在上</button>
+          <button type="button" class="switcher-item" data-value="translation_top" aria-pressed="false">译文在上</button>
         </div>
       </div>
 
@@ -450,12 +450,12 @@
           </label>
           <input type="color" id="trans-color-input" class="color-picker-input" value="#38bdf8">
         </div>
-        <div class="color-dot-row" data-target="transColor">
-          <span class="color-preset-dot" style="background:#fb7185; color:#fb7185;" data-color="#fb7185" title="樱花粉 (VTuber推荐)"></span>
-          <span class="color-preset-dot" style="background:#38bdf8; color:#38bdf8;" data-color="#38bdf8" title="天蓝色"></span>
-          <span class="color-preset-dot" style="background:#facc15; color:#facc15;" data-color="#facc15" title="明艳黄"></span>
-          <span class="color-preset-dot" style="background:#4ade80; color:#4ade80;" data-color="#4ade80" title="青草绿"></span>
-          <span class="color-preset-dot" style="background:#ffffff; color:#ffffff;" data-color="#ffffff" title="纯白"></span>
+        <div class="color-dot-row" data-target="transColor" role="group" aria-label="译文颜色预设">
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="樱花粉 (VTuber推荐)" style="background:#fb7185; color:#fb7185;" data-color="#fb7185" title="樱花粉 (VTuber推荐)"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="天蓝色" style="background:#38bdf8; color:#38bdf8;" data-color="#38bdf8" title="天蓝色"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="明艳黄" style="background:#facc15; color:#facc15;" data-color="#facc15" title="明艳黄"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="青草绿" style="background:#4ade80; color:#4ade80;" data-color="#4ade80" title="青草绿"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="纯白" style="background:#ffffff; color:#ffffff;" data-color="#ffffff" title="纯白"></span>
         </div>
       </div>
 
@@ -465,11 +465,11 @@
           <label for="orig-color-input">原文字体颜色</label>
           <input type="color" id="orig-color-input" class="color-picker-input" value="#e2e8f0">
         </div>
-        <div class="color-dot-row" data-target="origColor">
-          <span class="color-preset-dot" style="background:#e2e8f0; color:#e2e8f0;" data-color="#e2e8f0" title="柔和白"></span>
-          <span class="color-preset-dot" style="background:#fef08a; color:#fef08a;" data-color="#fef08a" title="淡浅黄"></span>
-          <span class="color-preset-dot" style="background:#a5f3fc; color:#a5f3fc;" data-color="#a5f3fc" title="浅天蓝"></span>
-          <span class="color-preset-dot" style="background:#94a3b8; color:#94a3b8;" data-color="#94a3b8" title="素雅灰"></span>
+        <div class="color-dot-row" data-target="origColor" role="group" aria-label="原文颜色预设">
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="柔和白" style="background:#e2e8f0; color:#e2e8f0;" data-color="#e2e8f0" title="柔和白"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="淡浅黄" style="background:#fef08a; color:#fef08a;" data-color="#fef08a" title="淡浅黄"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="浅天蓝" style="background:#a5f3fc; color:#a5f3fc;" data-color="#a5f3fc" title="浅天蓝"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="素雅灰" style="background:#94a3b8; color:#94a3b8;" data-color="#94a3b8" title="素雅灰"></span>
         </div>
       </div>
 
@@ -485,13 +485,13 @@
           </label>
           <input type="color" id="ai-color-input" class="color-picker-input" value="#fbbf24">
         </div>
-        <div class="color-dot-row" data-target="aiIconColor">
-          <span class="color-preset-dot" style="background:#fbbf24; color:#fbbf24;" data-color="#fbbf24" title="琥珀金 (默认)"></span>
-          <span class="color-preset-dot" style="background:#38bdf8; color:#38bdf8;" data-color="#38bdf8" title="天蓝色"></span>
-          <span class="color-preset-dot" style="background:#fb7185; color:#fb7185;" data-color="#fb7185" title="樱花粉"></span>
-          <span class="color-preset-dot" style="background:#4ade80; color:#4ade80;" data-color="#4ade80" title="青草绿"></span>
-          <span class="color-preset-dot" style="background:#c084fc; color:#c084fc;" data-color="#c084fc" title="梦幻紫"></span>
-          <span class="color-preset-dot" style="background:#ffffff; color:#ffffff;" data-color="#ffffff" title="纯白"></span>
+        <div class="color-dot-row" data-target="aiIconColor" role="group" aria-label="AI 深度标识颜色预设">
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="琥珀金 (默认)" style="background:#fbbf24; color:#fbbf24;" data-color="#fbbf24" title="琥珀金 (默认)"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="天蓝色" style="background:#38bdf8; color:#38bdf8;" data-color="#38bdf8" title="天蓝色"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="樱花粉" style="background:#fb7185; color:#fb7185;" data-color="#fb7185" title="樱花粉"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="青草绿" style="background:#4ade80; color:#4ade80;" data-color="#4ade80" title="青草绿"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="梦幻紫" style="background:#c084fc; color:#c084fc;" data-color="#c084fc" title="梦幻紫"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="纯白" style="background:#ffffff; color:#ffffff;" data-color="#ffffff" title="纯白"></span>
         </div>
       </div>
 
@@ -501,12 +501,12 @@
           <label for="bg-color-input">字幕背景颜色</label>
           <input type="color" id="bg-color-input" class="color-picker-input" value="#0f172a">
         </div>
-        <div class="color-dot-row" data-target="bgColor">
-          <span class="color-preset-dot" style="background:#0f172a; color:#0f172a;" data-color="#0f172a" title="深空蓝黑"></span>
-          <span class="color-preset-dot" style="background:#000000; color:#000000;" data-color="#000000" title="纯黑"></span>
-          <span class="color-preset-dot" style="background:#1e1b4b; color:#1e1b4b;" data-color="#1e1b4b" title="暗夜紫"></span>
-          <span class="color-preset-dot" style="background:#4c0519; color:#4c0519;" data-color="#4c0519" title="暗酒红"></span>
-          <span class="color-preset-dot checkerboard-dot" data-color="#00000000" title="纯透明无底色"></span>
+        <div class="color-dot-row" data-target="bgColor" role="group" aria-label="字幕背景颜色预设">
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="深空蓝黑" style="background:#0f172a; color:#0f172a;" data-color="#0f172a" title="深空蓝黑"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="纯黑" style="background:#000000; color:#000000;" data-color="#000000" title="纯黑"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="暗夜紫" style="background:#1e1b4b; color:#1e1b4b;" data-color="#1e1b4b" title="暗夜紫"></span>
+          <span class="color-preset-dot" role="button" tabindex="0" aria-label="暗酒红" style="background:#4c0519; color:#4c0519;" data-color="#4c0519" title="暗酒红"></span>
+          <span class="color-preset-dot checkerboard-dot" role="button" tabindex="0" aria-label="纯透明无底色" data-color="#00000000" title="纯透明无底色"></span>
         </div>
       </div>
 
@@ -564,7 +564,7 @@
         </svg>
         高级设置
       </button>
-      <span class="tip-shortcut">点击播放器右下角控制栏图标可随时展开快速设置面板 · v0.6.1</span>
+      <span class="tip-shortcut">点击播放器右下角控制栏图标可随时展开快速设置面板 · v0.6.2</span>
     </footer>
   </div>
 

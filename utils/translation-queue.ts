@@ -31,7 +31,7 @@ export class TranslationQueue {
   private batchSize: number = 8;
   private onSentenceUpdated?: () => void;
   private onContextInvalidated?: () => void;
-  private requestTimeoutMs: number = 20000;
+  private requestTimeoutMs: number = 45000;
   /** 每次 setSentences 自增，用于丢弃旧数组的在途回调结果 */
   private generation = 0;
   /** 每句的超时次数，避免无限重试 */
@@ -55,7 +55,7 @@ export class TranslationQueue {
     this.sentences = sentences;
     this.generation++;
     this.attempts.clear();
-    // 切视频 / 重建句子时立即释放旧代际并发槽与超时定时器，防止新视频被旧在途请求卡死 20s
+    // 切视频 / 重建句子时立即释放旧代际并发槽与超时定时器，防止新视频被旧在途请求卡死 45s
     this.activeRequests = 0;
     for (const timer of this.pendingTimers) clearTimeout(timer);
     this.pendingTimers.clear();

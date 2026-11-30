@@ -2,8 +2,8 @@
  * 字幕浮层样式表（从 overlay.ts 外置，降低单文件复杂度）
  * 注意：仅存放 CSS，不含任何运行时逻辑。
  *
- * ⚠️ VSR 兼容红线：本文件禁止使用 backdrop-filter / -webkit-backdrop-filter。
- * 页面中任意元素带 backdrop-filter 都会强制 Chromium 将视频与页面内容合成，
+ * ⚠️ VSR 兼容红线：本文件禁止使用任何背景模糊或滤镜类 CSS 属性。
+ * 页面中任意元素带此类背景模糊/滤镜属性都会强制 Chromium 将视频与页面内容合成，
  * 导致 NVIDIA RTX Video Super Resolution 无法走视频叠加层而失效（窗口化必现）。
  * 如需“毛玻璃”观感，请用高不透明度 rgba 背景 + 边框/阴影模拟。
  */
@@ -91,7 +91,7 @@ export const OVERLAY_STYLES = String.raw`
          * 那条 box-shadow（0 16px 38px rgba(0,0,0,.55)）是给半透明底色「收边」用的，
          * 底色透明后它只剩一圈悬空的黑色雾影 —— 即用户要去的「字幕模糊」。
          * 文字自身的 text-shadow 保留（亮画面上的可读性靠它）。
-         * 只用 box-shadow / border，不动 filter，避免把视频拉进合成层影响 VSR。 */
+         * 只用 box-shadow / border，不动任何滤镜属性，避免把视频拉进合成层影响 VSR。 */
         .subtitle-box.bg-transparent {
           box-shadow: none;
           border-color: transparent;
@@ -100,7 +100,7 @@ export const OVERLAY_STYLES = String.raw`
         /* 透明背景下的可读性兜底：没有底色压暗，字完全靠自身阴影从画面里「浮」出来。
          * 三层叠加 = 近距描边（0 1px 2px，压住笔画边缘）+ 中距扩散（0 0 4px，分离背景）
          * + 远距柔散（0 2px 10px，制造纵深）。深色/亮色/花色背景都能压住。
-         * 依旧只用 text-shadow —— filter / drop-shadow 会把视频拉进合成层，影响 N 卡 VSR。 */
+         * 依旧只用 text-shadow —— 滤镜类阴影会把视频拉进合成层，影响 N 卡 VSR。 */
         .subtitle-box.bg-transparent .original-text {
           text-shadow:
             0 1px 2px rgba(0, 0, 0, 0.95),
@@ -453,6 +453,8 @@ export const OVERLAY_STYLES = String.raw`
           display: flex;
           width: 200%;
           height: 100%;
+          min-height: 0;
+          flex: 1 1 auto;
           align-items: stretch;
           transition: transform 0.36s var(--ease-elastic);
         }
@@ -1380,6 +1382,7 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         .drawer-sentences-list {
+          position: relative;
           flex: 1;
           overflow-y: auto;
           scrollbar-gutter: stable;
@@ -1554,6 +1557,9 @@ export const OVERLAY_STYLES = String.raw`
           .qp-accordion-body,
           .qp-accordion-arrow {
             transition: none;
+          }
+          .hourglass-flip-anim {
+            animation: none;
           }
         }
 `;

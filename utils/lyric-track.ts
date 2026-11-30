@@ -125,8 +125,8 @@ const THRESHOLDS = {
 } as const;
 
 /** 把 json3 的一个 event 拼成原始文本（未清洗）。 */
-function eventRawText(ev: Json3Event): string {
-  const segs = ev.segs;
+function eventRawText(ev: Json3Event | null | undefined): string {
+  const segs = ev?.segs;
   if (!segs || segs.length === 0) return '';
   let out = '';
   for (const seg of segs) out += seg?.utf8 ?? '';
@@ -191,12 +191,13 @@ export function detectLyricTrack(
   let maxEnd = 0;
 
   for (const ev of events) {
+    if (!ev) continue;
     const raw = eventRawText(ev);
     rawChars += raw.length;
     invisibleChars += countInvisible(raw);
     uniqueTexts.add(stripInvisible(raw));
 
-    const segs = ev.segs ?? [];
+    const segs = Array.isArray(ev.segs) ? ev.segs : [];
     segCount += segs.length;
     for (const seg of segs) {
       const off = seg?.tOffsetMs;
@@ -518,6 +519,12 @@ export function dedupeLyricEvents(data: Json3CaptionData): LyricDedupeResult {
   let prevLine: LyricLine | null = null;
 
   for (const ev of events) {
+    if (!ev) {
+      skippedEmpty++;
+      prevKey = null;
+      prevLine = null;
+      continue;
+    }
     // 先去零宽、再剥 ruby 注音 —— 顺序不能反：注音括号之间可能夹着零宽
     const text = stripRuby(stripInvisible(eventRawText(ev)));
     const key = lyricKeyOf(text);
@@ -547,6 +554,7 @@ export function dedupeLyricEvents(data: Json3CaptionData): LyricDedupeResult {
 
     if (prevKey === key && prevLine === line && line.displays.length > 0) {
       const d = line.displays[line.displays.length - 1];
+      if (start < d.startMs) d.startMs = start;
       if (end > d.endMs) d.endMs = end;
       d.frameCount++;
     } else {
@@ -577,8 +585,13 @@ export function dedupeLyricEvents(data: Json3CaptionData): LyricDedupeResult {
   allDisplays.sort((a, b) => a.startMs - b.startMs);
   for (let i = 0; i < allDisplays.length - 1; i++) {
     const cur = allDisplays[i];
-    const next = allDisplays[i + 1];
-    const maxEnd = next.startMs - DISPLAY_TAIL_GAP_MS;
+    // 跳过同刻并行显示（startMs 相等时裁剪无法消除重叠，且强剪会挤成 1ms 闪窗）
+    let j = i + 1;
+    while (j < allDisplays.length && allDisplays[j].startMs <= cur.startMs) j++;
+    if (j >= allDisplays.length) continue;
+    const nextStart = allDisplays[j].startMs;
+    const gap = nextStart - cur.startMs;
+    const maxEnd = gap > DISPLAY_TAIL_GAP_MS ? nextStart - DISPLAY_TAIL_GAP_MS : nextStart;
     if (cur.endMs > maxEnd) cur.endMs = Math.max(cur.startMs + 1, maxEnd);
   }
 
@@ -804,35 +817,47 @@ function timingsFromRealSegs(
     if (offs[i] < offs[i - 1]) return null;
   }
 
-  const groups: Array<{ text: string; startMs: number; endMs: number }> = [];
+  const rawGroups: Array<{ text: string; startMs: number }> = [];
   for (let i = 0; i < segs.length; i++) {
-    const text = removeInvisible(segs[i].utf8 ?? '');
+    const text = removeInvisible(segs[i]?.utf8 ?? '');
     if (!text) continue;
-    const gStart = startMs + offs[i];
-    // 下一个 seg 的偏移用归一化后的值：缺失（末词之后）按 0 时不能小于 gStart
-    const gEnd =
-      i + 1 < offs.length
-        ? Math.max(gStart, startMs + offs[i + 1])
-        : Math.max(gStart, endMs);
-    groups.push({ text, startMs: gStart, endMs: Math.max(gStart, gEnd) });
+    rawGroups.push({ text, startMs: startMs + offs[i] });
   }
-  if (!groups.length) return null;
+  const m = rawGroups.length;
+  if (m === 0) return null;
+  if (endMs - rawGroups[0].startMs < m) return null;
+
+  // 保证组间严格递增、无零跨度片，末片对齐 endMs
+  const gStarts = new Array<number>(m);
+  for (let i = 0; i < m; i++) {
+    let s = rawGroups[i].startMs;
+    if (i > 0 && s <= gStarts[i - 1]) s = gStarts[i - 1] + 1;
+    gStarts[i] = s;
+  }
+  if (gStarts[m - 1] > endMs - 1) {
+    gStarts[m - 1] = endMs - 1;
+    for (let i = m - 2; i >= 0; i--) {
+      if (gStarts[i] >= gStarts[i + 1]) gStarts[i] = gStarts[i + 1] - 1;
+    }
+  }
 
   const out: CharTiming[] = [];
-  for (const g of groups) {
-    const chars = splitChars(g.text);
-    const span = g.endMs - g.startMs;
-    if (chars.length === 1 || span <= chars.length) {
+  for (let i = 0; i < m; i++) {
+    const gStart = gStarts[i];
+    const gEnd = i + 1 < m ? gStarts[i + 1] : endMs;
+    const chars = splitChars(rawGroups[i].text);
+    const span = gEnd - gStart;
+    if (chars.length === 1 || span < chars.length) {
       out.push({
-        char: chars.length === 1 ? chars[0] : g.text,
-        startMs: g.startMs,
-        endMs: g.endMs,
+        char: chars.length === 1 ? chars[0] : rawGroups[i].text,
+        startMs: gStart,
+        endMs: gEnd,
         estimated: false
       });
       continue;
     }
     const durs = allocateByWeight(chars.map(charWeight), span);
-    out.push(...buildTimings(chars, durs, g.startMs, false));
+    out.push(...buildTimings(chars, durs, gStart, false));
   }
   return out;
 }
@@ -1035,6 +1060,7 @@ function getColorEventsIndex(data: Json3CaptionData): Map<string, Array<{ ev: Js
   const index = new Map<string, Array<{ ev: Json3Event; text: string }>>();
   const events = Array.isArray(data?.events) ? data.events : [];
   for (const ev of events) {
+    if (!ev) continue;
     const text = stripRuby(stripInvisible(eventRawText(ev)));
     const key = lyricKeyOf(text);
     if (!key) continue;
@@ -1246,16 +1272,59 @@ function buildRealStarts(
   spanEnd: number
 ): number[] | null {
   const n = anchors.length;
+  if (n === 0 || spanEnd - spanStart < n) return null;
+
   const starts = new Array<number>(n);
-  let cursor = spanStart;
-  for (let i = 0; i < n; i++) {
+  const isAnchor = new Array<boolean>(n).fill(false);
+
+  // 首字锚定在 spanStart，保证首字与窗口起点对齐
+  starts[0] = spanStart;
+  isAnchor[0] = true;
+
+  for (let i = 1; i < n; i++) {
     const a = anchors[i];
-    let v = typeof a === 'number' && Number.isFinite(a) ? Math.floor(a) : cursor;
-    if (i === 0) v = spanStart;
-    if (v < cursor) v = cursor;
-    if (v > spanEnd - (n - i)) return null;
-    starts[i] = v;
-    cursor = v + 1;
+    if (typeof a === 'number' && Number.isFinite(a)) {
+      // 对轻微尾裁剪做容忍收缩，避免整行轻易回退全估算
+      const maxAllowed = spanEnd - (n - i);
+      starts[i] = Math.max(spanStart, Math.min(Math.floor(a), maxAllowed));
+      isAnchor[i] = true;
+    }
+  }
+
+  // 对缺失锚点（null）在相邻有效锚点之间线性插值，末尾缺失均匀分布至 spanEnd
+  const knownIdx: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (isAnchor[i]) knownIdx.push(i);
+  }
+  for (let k = 0; k < knownIdx.length - 1; k++) {
+    const a = knownIdx[k];
+    const b = knownIdx[k + 1];
+    const gap = b - a;
+    if (gap <= 1) continue;
+    const ta = starts[a];
+    const tb = starts[b];
+    for (let i = a + 1; i < b; i++) {
+      starts[i] = ta + Math.floor(((tb - ta) * (i - a)) / gap);
+    }
+  }
+  const last = knownIdx[knownIdx.length - 1];
+  if (last < n - 1) {
+    const tLast = starts[last];
+    const rest = n - last;
+    for (let i = last + 1; i < n; i++) {
+      starts[i] = tLast + Math.floor(((spanEnd - tLast) * (i - last)) / rest);
+    }
+  }
+
+  // 双向单调收口：保证严格递增且落在 [spanStart, spanEnd - 1]
+  for (let i = 1; i < n; i++) {
+    if (starts[i] <= starts[i - 1]) starts[i] = starts[i - 1] + 1;
+  }
+  if (starts[n - 1] > spanEnd - 1) {
+    starts[n - 1] = spanEnd - 1;
+    for (let i = n - 2; i >= 0; i--) {
+      if (starts[i] >= starts[i + 1]) starts[i] = starts[i + 1] - 1;
+    }
   }
   return starts;
 }

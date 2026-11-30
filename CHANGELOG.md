@@ -8,6 +8,40 @@
 
 ---
 
+## [0.6.2] - 2026-11-30 (全仓体检修复、无障碍加固与工程治理收口)
+
+> 本版汇总 `v0.6.1` 发布后的两项热修（`3b9ec8b`、`1272877`）以及基于 Swarm 7+1 编队全仓体检的全部修复与规范收口；全量 16 个测试套件（1664 打印项）、VSR 零滤镜红线与 Edge/Chrome 零告警双端构建均已通过。
+
+### 修复 · P0 严重隐患与红线
+
+- **Popup 保存静默清空自定义字体库**：`entrypoints/background.ts` 的 `SAVE_SETTINGS` 处理与 `entrypoints/popup/main.ts` 的 `sendSettingsSave()` 均剥离 `customFonts`，并增加 `settingsLoaded` 锁防止读取配置失败时拿 `DEFAULT_SETTINGS` 覆写存储，杜绝最高 20MB 本地自定义字体丢失。
+- **歌词轨 `null` event 崩溃防护**：`utils/lyric-track.ts` 在 `eventRawText`、`detectLyricTrack`、`dedupeLyricEvents`、`getColorEventsIndex` 补齐 `if (!ev) continue` 与 `ev?.segs` 判空，避免畸形字幕帧抛 `TypeError` 中断渲染主链。
+- **Options 规范表消除原生彩色 Emoji**：`entrypoints/options/index.html`、`entrypoints/options/main.ts` 模板与 `docs/PACK-UPLOAD-SPEC.md` 统一将 `✅` 改为 `必填`，遵循全仓 IconPark 单色 SVG 图标规范。
+
+### 修复 · 后台、缓存与 SPA 桥接
+
+- **播放期抽屉 5 秒自动归位与清缓存闭环**：合入播放期防 `timeupdate` 打断平滑归位（`3b9ec8b`）及设置页清空缓存同步清理页内 AI 精翻 + 浮窗重译 AI 精翻开关（`1272877`）。
+- **浮窗重译 AI 精翻防自广播中止**：`background.ts` 中 `broadcastToYouTubeTabs` 支持 `excludeTabId`，`AI_TRACK_CLEAR` 排除发起标签页，防止 `AI_TRACK_CLEARED` 异步回传掐断本页刚启动的 AI 重译任务。
+- **SPA 切视频静态轨防串台**：`youtube-bridge.content.ts` 兜底轨途径 4~6 校验 `videoDetails.videoId`，`content/index.ts` 过滤 `v=` 不一致轨道且 `CAPTION_TRACKS_FOUND` 优先采信 URL 视频 ID；同步补全异步边界 `videoSessionId`/`aiRunToken`/`aiStartToken` 复检与歌词轨强制队列重置。
+- **跨源句级缓存水合闭环**：后台新增 `HYDRATE_SENTENCE_CACHE` 代理，`content/index.ts` 的 `hydrateSentencesFromCache()` 改走扩展源 IDB 查询并传入完整 `scenarioTag` 与 `glossaryTag`。
+
+### 修复 · 浮层、Popup 与 Options UI
+
+- **浮层交互与布局**：`overlay-styles.ts` 为 `.drawer-sentences-list` 补充 `position: relative` 修复剧本抽屉当前句居中约 90px 向上偏移；为 `.qp-views-slider` 补充 `min-height: 0; flex: 1 1 auto` 修复 `quickPanelHeight === 0` 自适应高度裁剪；`overlay.ts` 修正普通字幕 `.active` 去重守卫、`bgOpacity <= 0` 启用 `.bg-transparent` 三层文字阴影保护、`destroy()` 定时器清理及 `ControlBarButtonManager` 去重防重入。
+- **Popup & Options 体验与无障碍**：修复 Options 厂牌输入 Key/Base URL 320ms 保存回声重置 `<details>` 与密码明文态；`#custom-model-dialog` 内置 `.field-error` 消除 Top Layer 遮挡；统一 `maxDurationMs` 滑块下限至 `3000`；8 处裸 `sendMessage` 迁至 `safeSendMessage` 且 `fetchModels`/测速剥离 `customFonts`；补全 Popup 380px 窄屏省略截断、预览字体同步、测试连接切厂牌防串台、术语空条目清理与全套键盘/ARIA 无障碍。
+
+### 修复 · 解析、断句、翻译引擎与术语安全
+
+- **解析与断句链路**：`caption-parser.ts` 使用 `WeakSet` 幂等单趟解码并限制 VTT 仅在 cue 外部跳过 `NOTE/STYLE/REGION`；`segmenter.ts` 日语规则 6/7 补齐 `!wordSplitGuard`、`shouldInsertSpace` 改拼接边界判定并纳入长音符 `ー`（`\u30fc`）、向前合并取 `Math.max`；`asr-timing.ts` `collectOffsetWords` 改二分前缀最大索引、`inferAsrCharTimes` 兼容大小写；`lyric-track.ts` 实现缺失锚点插值并消除零跨度切片。
+- **翻译与术语安全**：`translator.ts` 过滤 Gemini `thought: true` 思考分片、空 `modelName` 按同协议厂牌默认模型兜底、支持 1-based 编号偏移安全对齐、`apiKey.trim()`、`validateApiBaseUrl` 剥离 query/hash 及兼容孤立 `</think>`；`prompt-layers.ts` 消解 `music` 场景互斥；`translation-queue.ts` 默认超时对齐 `45000ms`；`glossary.ts` 与 `packs.ts` 补齐含空格 ASCII 词边界与 `64.` 序号防误伤、全控制字符清洗、`Object.hasOwn` 防原型泄露、同包重复 `ja` 拒收与 `loadCustomPacks` 容错。
+
+### 工程治理与构建基建
+
+- **唯一真相源与 Swarm 宪章**：补齐 MIT `LICENSE`、仓内 `AGENTS.md`、重写 `.gemini/rules.md`（消除历史 `backdrop-filter` 冲突，明确 VSR 零滤镜红线）并沉淀 `docs/SWARM-ROUTING.md`（7+1 分组宪章）。
+- **构建与测试**：`wxt.config.ts` 启用 `imports: false` 清零 5 条重复自动导入 WARN；`test/test-v061-fixes.js` 扩充至 58 项回归用例，全仓 16 个测试套件合计 1664 打印项。
+
+---
+
 ## [0.6.1] - 2026-11-20 (全面代码审计与高危缺陷修复)
 
 > 本版为全仓全面审计修复与安全加固正式发布版本；版本号同步点已升至 `0.6.1`，全量 16 个测试套件（1636 打印项）与 Edge 真机实测均已通过。

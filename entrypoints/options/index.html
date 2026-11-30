@@ -15,7 +15,7 @@
         <span class="brand-mark" aria-hidden="true" data-icon="brand"></span>
         <span class="brand-text">
           <strong>字幕断句翻译器</strong>
-          <span class="brand-sub">高级设置<i id="app-version">v0.6.1</i></span>
+          <span class="brand-sub">高级设置<i id="app-version">v0.6.2</i></span>
         </span>
       </div>
       <div class="topbar-actions">
@@ -92,7 +92,7 @@
                 <span class="row-desc">切换后当前视频会按新语言重新翻译。</span>
               </div>
               <div class="row-control">
-                <select class="ctl ctl-select" data-setting="targetLang">
+                <select class="ctl ctl-select" data-setting="targetLang" aria-label="目标语言">
                   <option value="zh-CN">简体中文</option>
                   <option value="zh-TW">繁體中文</option>
                   <option value="en">English</option>
@@ -311,8 +311,8 @@
                 <tr><th scope="col">字段</th><th scope="col">必填</th><th scope="col">限制</th><th scope="col">说明</th></tr>
               </thead>
               <tbody>
-                <tr><td>name</td><td>✅</td><td>1~40 字</td><td>场景名称，列表展示</td></tr>
-                <tr><td>prompt</td><td>✅</td><td>20~4000 字</td><td>场景提示词，作为 system prompt 的场景段注入</td></tr>
+                <tr><td>name</td><td>必填</td><td>1~40 字</td><td>场景名称，列表展示</td></tr>
+                <tr><td>prompt</td><td>必填</td><td>20~4000 字</td><td>场景提示词，作为 system prompt 的场景段注入</td></tr>
                 <tr><td>description</td><td>否</td><td>字符串</td><td>场景说明</td></tr>
                 <tr><td>hint</td><td>否</td><td>字符串</td><td>示例（如适合的视频类型）</td></tr>
                 <tr><td>version</td><td>否</td><td>数字</td><td>建议 1</td></tr>
@@ -405,8 +405,8 @@
 
             <div class="gloss-editor">
               <div class="editor-bar">
-                <input type="search" id="gloss-search" class="ctl ctl-text" placeholder="搜索日文 / 中文 / 英文" />
-                <select id="gloss-category" class="ctl ctl-select ctl-sm">
+                <input type="search" id="gloss-search" class="ctl ctl-text" placeholder="搜索日文 / 中文 / 英文" aria-label="搜索术语库条目" />
+                <select id="gloss-category" class="ctl ctl-select ctl-sm" aria-label="按分类筛选术语库">
                   <option value="all">全部分类</option>
                   <option value="talent">主播</option>
                   <option value="group">团体</option>
@@ -478,7 +478,7 @@
               </div>
               <div class="row-control">
                 <div class="range-wrap">
-                  <input type="range" class="ctl ctl-range" data-setting="pauseThreshold" min="120" max="1200" step="10" />
+                  <input type="range" class="ctl ctl-range" data-setting="pauseThreshold" min="120" max="1200" step="10" aria-label="停顿切分阈值" />
                   <output class="range-out" data-for="pauseThreshold"></output>
                 </div>
               </div>
@@ -491,7 +491,7 @@
               </div>
               <div class="row-control">
                 <div class="range-wrap">
-                  <input type="range" class="ctl ctl-range" data-setting="maxCharsPerSentence" min="16" max="48" step="1" />
+                  <input type="range" class="ctl ctl-range" data-setting="maxCharsPerSentence" min="16" max="48" step="1" aria-label="单句最大字数" />
                   <output class="range-out" data-for="maxCharsPerSentence"></output>
                 </div>
               </div>
@@ -504,7 +504,7 @@
               </div>
               <div class="row-control">
                 <div class="range-wrap">
-                  <input type="range" class="ctl ctl-range" data-setting="maxDurationMs" min="4000" max="12000" step="250" />
+                  <input type="range" class="ctl ctl-range" data-setting="maxDurationMs" min="3000" max="12000" step="250" aria-label="单句最大时长" />
                   <output class="range-out" data-for="maxDurationMs"></output>
                 </div>
               </div>
@@ -517,7 +517,7 @@
               </div>
               <div class="row-control">
                 <div class="range-wrap">
-                  <input type="range" class="ctl ctl-range" data-setting="maxWordsPerSentence" min="8" max="28" step="1" />
+                  <input type="range" class="ctl ctl-range" data-setting="maxWordsPerSentence" min="8" max="28" step="1" aria-label="单句最大词数" />
                   <output class="range-out" data-for="maxWordsPerSentence"></output>
                 </div>
               </div>
@@ -608,14 +608,14 @@
               <div class="row-control row-control-wide">
                 <div class="seg seg-5" id="font-lang-seg" role="tablist" aria-label="字体语言">
                   <div class="seg-glider" aria-hidden="true"></div>
-                  <button type="button" role="tab" data-font-lang="zh" aria-selected="true">中文</button>
-                  <button type="button" role="tab" data-font-lang="ja" aria-selected="false">日文</button>
-                  <button type="button" role="tab" data-font-lang="en" aria-selected="false">英文</button>
-                  <button type="button" role="tab" data-font-lang="ko" aria-selected="false">韩文</button>
-                  <button type="button" role="tab" data-font-lang="other" aria-selected="false">其它</button>
+                  <button type="button" role="tab" data-font-lang="zh" aria-selected="true" tabindex="0">中文</button>
+                  <button type="button" role="tab" data-font-lang="ja" aria-selected="false" tabindex="-1">日文</button>
+                  <button type="button" role="tab" data-font-lang="en" aria-selected="false" tabindex="-1">英文</button>
+                  <button type="button" role="tab" data-font-lang="ko" aria-selected="false" tabindex="-1">韩文</button>
+                  <button type="button" role="tab" data-font-lang="other" aria-selected="false" tabindex="-1">其它</button>
                 </div>
 
-                <div class="font-grid" id="font-grid" aria-live="polite"></div>
+                <div class="font-grid" id="font-grid" role="region" aria-label="当前语言字体列表" aria-live="polite"></div>
                 <p class="row-note font-empty" id="font-empty" hidden>这个语言下还没有字体。点下面的「＋ 上传字体」加一个，只会出现在当前语言里。</p>
 
                 <div class="font-actions">
@@ -640,7 +640,7 @@
               </div>
               <div class="row-control">
                 <div class="range-wrap">
-                  <input type="range" class="ctl ctl-range" data-setting="fontSize" min="14" max="48" step="1" />
+                  <input type="range" class="ctl ctl-range" data-setting="fontSize" min="14" max="48" step="1" aria-label="字幕字号" />
                   <output class="range-out" data-for="fontSize"></output>
                 </div>
               </div>
@@ -653,7 +653,7 @@
               </div>
               <div class="row-control">
                 <div class="range-wrap">
-                  <input type="range" class="ctl ctl-range" data-setting="bgOpacity" min="0" max="100" step="1" />
+                  <input type="range" class="ctl ctl-range" data-setting="bgOpacity" min="0" max="100" step="1" aria-label="背景不透明度" />
                   <output class="range-out" data-for="bgOpacity"></output>
                 </div>
               </div>
@@ -666,7 +666,7 @@
               </div>
               <div class="row-control">
                 <div class="range-wrap">
-                  <input type="range" class="ctl ctl-range" data-setting="offsetY" min="50" max="94" step="1" />
+                  <input type="range" class="ctl ctl-range" data-setting="offsetY" min="50" max="94" step="1" aria-label="字幕垂直位置" />
                   <output class="range-out" data-for="offsetY"></output>
                 </div>
               </div>
@@ -794,7 +794,7 @@
               </div>
               <div class="row-control">
                 <div class="range-wrap">
-                  <input type="range" class="ctl ctl-range" data-setting="syncOffsetMs" min="-2000" max="2000" step="50" />
+                  <input type="range" class="ctl ctl-range" data-setting="syncOffsetMs" min="-2000" max="2000" step="50" aria-label="时间轴偏移" />
                   <output class="range-out" data-for="syncOffsetMs"></output>
                 </div>
               </div>
@@ -937,6 +937,8 @@
           <span class="field-label">模型 id</span>
           <input type="text" class="ctl ctl-text" id="cm-id" maxlength="120" placeholder="例如 gpt-6.1-sol" spellcheck="false" autocomplete="off" />
         </label>
+
+        <p class="field-error hidden" id="cm-error" role="alert"></p>
 
         <footer class="modal-foot">
           <button type="button" class="btn btn-quiet" id="cm-cancel">取消</button>

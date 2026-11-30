@@ -518,16 +518,80 @@ export interface CustomPacks {
   scenes: ScenePack[];
 }
 
+function sanitizeStoredGlossaryEntry(raw: unknown, index: number): GlossaryEntry | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const e = raw as Record<string, unknown>;
+  if (typeof e.ja !== 'string' || typeof e.zh !== 'string') return null;
+  if (!e.ja.trim() || !e.zh.trim()) return null;
+  const category = CATEGORY_SET.has(e.category as GlossaryCategory)
+    ? (e.category as GlossaryCategory)
+    : 'term';
+  const sourceType = SOURCE_TYPES.has(String(e.sourceType))
+    ? (e.sourceType as 'official' | 'wiki' | 'community')
+    : 'community';
+  const entry: GlossaryEntry = {
+    id: typeof e.id === 'string' && e.id.trim() ? e.id : `custom-${index + 1}`,
+    ja: e.ja,
+    zh: e.zh,
+    en: typeof e.en === 'string' && e.en.trim() ? e.en : undefined,
+    category,
+    source: typeof e.source === 'string' && e.source.trim() ? e.source : '用户上传',
+    sourceType
+  };
+  if (typeof e.needsContext === 'boolean') {
+    entry.needsContext = e.needsContext;
+  }
+  return entry;
+}
+
+function sanitizeStoredGlossaryPack(raw: unknown): GlossaryPack | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.id !== 'string' || !p.id.trim() || typeof p.name !== 'string' || !Array.isArray(p.entries)) {
+    return null;
+  }
+  const entries = p.entries
+    .map((item, i) => sanitizeStoredGlossaryEntry(item, i))
+    .filter((item): item is GlossaryEntry => item !== null);
+  return {
+    id: p.id,
+    name: p.name,
+    description: typeof p.description === 'string' ? p.description : '',
+    builtIn: Boolean(p.builtIn),
+    entries
+  };
+}
+
+function sanitizeStoredScenePack(raw: unknown): ScenePack | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const s = raw as Record<string, unknown>;
+  if (typeof s.id !== 'string' || !s.id.trim() || typeof s.name !== 'string' || typeof s.prompt !== 'string') {
+    return null;
+  }
+  return {
+    id: s.id,
+    name: s.name,
+    description: typeof s.description === 'string' ? s.description : '',
+    builtIn: Boolean(s.builtIn),
+    prompt: s.prompt,
+    hint: typeof s.hint === 'string' ? s.hint : ''
+  };
+}
+
 export async function loadCustomPacks(): Promise<CustomPacks> {
   const storage = getLocalStorage();
   if (!storage) return { glossaries: [], scenes: [] };
   try {
     const raw = await storage.get([CUSTOM_GLOSSARY_KEY, CUSTOM_SCENE_KEY]);
     const glossaries = Array.isArray(raw[CUSTOM_GLOSSARY_KEY])
-      ? (raw[CUSTOM_GLOSSARY_KEY] as GlossaryPack[]).filter((p) => p && Array.isArray(p.entries))
+      ? raw[CUSTOM_GLOSSARY_KEY]
+          .map((p) => sanitizeStoredGlossaryPack(p))
+          .filter((p): p is GlossaryPack => p !== null)
       : [];
     const scenes = Array.isArray(raw[CUSTOM_SCENE_KEY])
-      ? (raw[CUSTOM_SCENE_KEY] as ScenePack[]).filter((p) => p && typeof p.prompt === 'string')
+      ? raw[CUSTOM_SCENE_KEY]
+          .map((s) => sanitizeStoredScenePack(s))
+          .filter((s): s is ScenePack => s !== null)
       : [];
     return { glossaries, scenes };
   } catch {
@@ -565,14 +629,22 @@ export interface PackValidationResult<T> {
 const CATEGORY_SET = new Set<GlossaryCategory>(['talent', 'group', 'game', 'song', 'term']);
 const SOURCE_TYPES = new Set(['official', 'wiki', 'community']);
 
-function asString(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
+/** 清洗场景提示词：保留正常换行与制表符，剥离不可见控制字符与 Unicode 行/段分隔符 */
+function sanitizeScenePrompt(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]+/g, '')
+    .trim();
 }
 
-/** 清洗用于拼入 System Prompt 的单行字段（去除换行与控制字符，防止第三方词包注入多行指令） */
+/** 清洗用于拼入 System Prompt 的单行字段（去除换行、ASCII/C1 控制字符及 Unicode 分隔符，防止第三方词包注入多行指令） */
 function asSingleLine(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
-  return value.replace(/[\r\n\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+  return value
+    .replace(/[\r\n\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
 }
 
 function makeId(prefix: string, name: string): string {
@@ -608,7 +680,9 @@ export function validateGlossaryPack(raw: unknown): PackValidationResult<Glossar
   }
 
   const entries: GlossaryEntry[] = [];
+  const seenJa = new Map<string, number>();
   if (Array.isArray(entriesRaw)) {
+    const checkDupes = entriesRaw.length <= 2000;
     entriesRaw.slice(0, 2000).forEach((item, i) => {
       const row = i + 1;
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -624,6 +698,14 @@ export function validateGlossaryPack(raw: unknown): PackValidationResult<Glossar
       if (ja.length > 60) errors.push(`第 ${row} 条 ja 超过 60 字`);
       if (zh.length > 120) errors.push(`第 ${row} 条 zh 超过 120 字`);
       if (!ja || !zh) return;
+      if (checkDupes) {
+        const prevRow = seenJa.get(ja);
+        if (prevRow !== undefined) {
+          errors.push(`第 ${row} 条 ja「${ja}」与第 ${prevRow} 条重复`);
+          return;
+        }
+        seenJa.set(ja, row);
+      }
       const category = CATEGORY_SET.has(e.category as GlossaryCategory)
         ? (e.category as GlossaryCategory)
         : 'term';
@@ -671,7 +753,7 @@ export function validateScenePack(raw: unknown): PackValidationResult<ScenePack>
   }
   const obj = raw as Record<string, unknown>;
   const name = asSingleLine(obj.name, 80);
-  const prompt = asString(obj.prompt);
+  const prompt = sanitizeScenePrompt(obj.prompt);
   if (!name) errors.push('缺少字段 name（场景名称）');
   if (name.length > 40) errors.push('name 超过 40 字');
   if (!prompt) errors.push('缺少字段 prompt（场景提示词）');
@@ -730,8 +812,9 @@ export function collectGlossaryEntries(enabledPackIds: string[], custom: CustomP
   const enabled = enabledPackIds.length > 0 ? enabledPackIds : DEFAULT_GLOSSARY_PACKS;
   const byJa = new Map<string, GlossaryEntry>();
   for (const pack of packs) {
-    if (!enabled.includes(pack.id)) continue;
+    if (!pack || !enabled.includes(pack.id) || !Array.isArray(pack.entries)) continue;
     for (const entry of pack.entries) {
+      if (!entry || typeof entry.ja !== 'string' || typeof entry.zh !== 'string') continue;
       const key = entry.ja.trim();
       if (!key) continue;
       byJa.set(key, entry);

@@ -25,15 +25,11 @@ import {
   ICON_LEFT,
   ICON_RIGHT,
   ICON_CLOSE,
-  ICON_INFO,
   ICON_LOCK,
-  ICON_DOWNLOAD,
   ICON_COPY,
   ICON_REFRESH,
   ICON_FILE_TEXT,
-  ICON_PREVIEW_OPEN,
   ICON_PREVIEW_CLOSE,
-  ICON_PALETTE,
   ICON_DRAG,
   ICON_STOPWATCH,
   ICON_HOURGLASS,
@@ -533,6 +529,9 @@ export class SubtitleOverlay {
   private karaokeTransCache = new Map<string, CharTiming[]>();
   private statusBadgeTimer: ReturnType<typeof setTimeout> | null = null;
   private drawerScrollResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private drawerOpenHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private hoverLeaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private toastTimers = new Set<ReturnType<typeof setTimeout>>();
   private lastPlainRenderSig = '';
 
   private onSeekCallback?: (seconds: number) => void;
@@ -566,8 +565,8 @@ export class SubtitleOverlay {
    * 挂载到 YouTube 播放器容器
    */
   public mount(playerContainer: HTMLElement) {
-    this.targetPlayerEl = playerContainer;
     this.destroy();
+    this.targetPlayerEl = playerContainer;
 
     this.host = document.createElement('div');
     this.host.id = 'yt-sub-translator-host';
@@ -690,6 +689,20 @@ export class SubtitleOverlay {
       clearTimeout(this.drawerScrollResetTimer);
       this.drawerScrollResetTimer = null;
     }
+    if (this.statusBadgeTimer) {
+      clearTimeout(this.statusBadgeTimer);
+      this.statusBadgeTimer = null;
+    }
+    if (this.drawerOpenHighlightTimer) {
+      clearTimeout(this.drawerOpenHighlightTimer);
+      this.drawerOpenHighlightTimer = null;
+    }
+    if (this.hoverLeaveTimer) {
+      clearTimeout(this.hoverLeaveTimer);
+      this.hoverLeaveTimer = null;
+    }
+    for (const t of this.toastTimers) clearTimeout(t);
+    this.toastTimers.clear();
     this.isProgrammaticScrolling = false;
     this.isUserInteractingDrawer = false;
     if (this.host && this.host.parentElement) {
@@ -698,7 +711,28 @@ export class SubtitleOverlay {
     this.detachGlobalListeners();
     this.host = null;
     this.shadow = null;
+    this.containerEl = null;
+    this.origEl = null;
+    this.transEl = null;
+    this.statusBadgeEl = null;
+    this.drawerEl = null;
+    this.drawerListEl = null;
+    this.searchInputEl = null;
+    this.quickPanelEl = null;
+    this.qpViewMainEl = null;
+    this.qpViewStyleEl = null;
+    this.aiBtnEl = null;
+    this.aiClearBtnEl = null;
+    this.aiProgressWrapEl = null;
+    this.aiProgressFillEl = null;
+    this.aiProgressTextEl = null;
+    this.aiProgressPercentEl = null;
+    this.aiBtnTextEl = null;
+    this.sentenceAiBadgeEl = null;
+    this.drawerSyncBtnEl = null;
+    this.targetPlayerEl = null;
     this.currentSentence = null;
+    this.lastPlainRenderSig = '';
     this.drawerNodes.clear();
     this.drawerRenderedTranslations.clear();
     this.drawerDirty = true;
@@ -1438,6 +1472,7 @@ export class SubtitleOverlay {
   /** 清掉卡拉OK残留（关掉开关或重建时调用），保证回到普通渲染后 DOM 干净 */
   private teardownKaraoke() {
     this.karaokeBuiltKey = '';
+    this.lastPlainRenderSig = '';
     this.karaokeOrigSpans = [];
     this.karaokeTransSpans = [];
     this.karaokeOrigPainted = -1;
@@ -1458,7 +1493,7 @@ export class SubtitleOverlay {
 
     const { displayMode, layoutOrder } = this.settings;
     const renderSig = `${sentence.id}|${sentence.status}|${sentence.text}|${sentence.translation || ''}|${displayMode}|${layoutOrder}`;
-    if (!wasKaraoke && renderSig === this.lastPlainRenderSig && this.containerEl.classList.contains('has-content')) {
+    if (!wasKaraoke && renderSig === this.lastPlainRenderSig && this.containerEl.classList.contains('active')) {
       return;
     }
     this.lastPlainRenderSig = renderSig;
@@ -1511,6 +1546,7 @@ export class SubtitleOverlay {
 
   private clearCurrentDisplay() {
     this.currentSentence = null;
+    this.lastPlainRenderSig = '';
     if (this.sentenceAiBadgeEl) {
       this.sentenceAiBadgeEl.classList.add('hidden');
     }
@@ -1528,6 +1564,10 @@ export class SubtitleOverlay {
 
   public toggleDrawer(force?: boolean) {
     this.isDrawerOpen = typeof force === 'boolean' ? force : !this.isDrawerOpen;
+    if (this.drawerOpenHighlightTimer) {
+      clearTimeout(this.drawerOpenHighlightTimer);
+      this.drawerOpenHighlightTimer = null;
+    }
     if (this.drawerEl) {
       if (this.isDrawerOpen) {
         this.resetDrawerSyncState(false);
@@ -1535,7 +1575,8 @@ export class SubtitleOverlay {
         this.drawerEl.classList.add('open');
         this.renderDrawerList();
         if (this.currentSentence) {
-          setTimeout(() => {
+          this.drawerOpenHighlightTimer = setTimeout(() => {
+            this.drawerOpenHighlightTimer = null;
             if (this.currentSentence && this.isDrawerOpen) {
               this.highlightDrawerItem(this.currentSentence.id, true);
             }
@@ -1883,7 +1924,9 @@ export class SubtitleOverlay {
        用 box-shadow 而不是 filter —— 后者会把视频拉进合成层，影响 N 卡 VSR。 */
     this.containerEl.classList.toggle(
       'bg-transparent',
-      (bgColor || '').toLowerCase() === '#00000000' || bgColor === 'transparent',
+      (bgColor || '').toLowerCase() === '#00000000' ||
+        bgColor === 'transparent' ||
+        bgOpacity <= 0,
     );
     this.containerEl.style.setProperty('--ai-icon-color', aiIconColor);
 
@@ -2646,16 +2689,19 @@ export class SubtitleOverlay {
 
     // 1. 鼠标移向控制栏的防闪退保护 (彻底解决鼠标一移上去选项就没了的问题)
     const controlsBar = this.shadow.querySelector('.controls-bar') as HTMLElement;
-    let hoverLeaveTimer: any = null;
     const enterHover = () => {
-      if (hoverLeaveTimer) {
-        clearTimeout(hoverLeaveTimer);
-        hoverLeaveTimer = null;
+      if (this.hoverLeaveTimer) {
+        clearTimeout(this.hoverLeaveTimer);
+        this.hoverLeaveTimer = null;
       }
       this.containerEl?.classList.add('hover-active');
     };
     const leaveHover = () => {
-      hoverLeaveTimer = setTimeout(() => {
+      if (this.hoverLeaveTimer) {
+        clearTimeout(this.hoverLeaveTimer);
+      }
+      this.hoverLeaveTimer = setTimeout(() => {
+        this.hoverLeaveTimer = null;
         this.containerEl?.classList.remove('hover-active');
       }, 250);
     };
@@ -2838,10 +2884,16 @@ export class SubtitleOverlay {
     toast.className = 'toast-notification';
     toast.textContent = msg;
     this.shadow.appendChild(toast);
-    setTimeout(() => {
+    const fadeTimer = setTimeout(() => {
+      this.toastTimers.delete(fadeTimer);
       toast.classList.add('fade-out');
-      setTimeout(() => toast.remove(), 400);
+      const removeTimer = setTimeout(() => {
+        this.toastTimers.delete(removeTimer);
+        toast.remove();
+      }, 400);
+      this.toastTimers.add(removeTimer);
     }, 1800);
+    this.toastTimers.add(fadeTimer);
   }
 
   private formatTime(ms: number): string {

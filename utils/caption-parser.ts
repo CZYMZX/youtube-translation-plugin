@@ -93,11 +93,15 @@ export function parseVttToCaptionData(vttText: string): Json3CaptionData {
       continue;
     }
     if (inSkippedBlock) continue;
-    if (trimmed === 'WEBVTT') continue;
-    if (trimmed.startsWith('NOTE') || trimmed.startsWith('STYLE') || trimmed.startsWith('REGION')) {
-      flush();
-      inSkippedBlock = true;
-      continue;
+    // 仅在 cue 外部（currentStart < 0）识别 WEBVTT 头与 NOTE/STYLE/REGION 块，
+    // 且要求关键词后接空白或行尾，避免 cue 正文以 NOTEBOOK/STYLE/REGION 开头时被整段吞掉
+    if (currentStart < 0) {
+      if (trimmed === 'WEBVTT') continue;
+      if (/^(?:NOTE|STYLE|REGION)(?:\s|$)/.test(trimmed)) {
+        flush();
+        inSkippedBlock = true;
+        continue;
+      }
     }
 
     const match = trimmed.match(timeRegex);
@@ -217,6 +221,24 @@ export function parseXmlToCaptionData(xmlText: string): Json3CaptionData {
 }
 
 /**
+ * 记录已由本模块完成单趟 HTML 实体解码的 Json3CaptionData 对象，
+ * 确保重复调用 normalizeCaptionResponse 时保持幂等，避免 &amp;lt; 被二次原地解码篡改。
+ */
+const decodedCaptionObjects = new WeakSet<object>();
+
+function decodeEventsInPlace(events: unknown[]): void {
+  for (const ev of events) {
+    if (ev && typeof ev === 'object' && Array.isArray((ev as Json3Event).segs)) {
+      for (const seg of (ev as Json3Event).segs!) {
+        if (seg && typeof seg.utf8 === 'string') {
+          seg.utf8 = decodeHtmlEntities(seg.utf8);
+        }
+      }
+    }
+  }
+}
+
+/**
  * 万能多格式字幕数据解析器：
  * 自动识别并解析 JSON3、XML (timedtext/transcript)、WebVTT
  */
@@ -228,16 +250,12 @@ export function normalizeCaptionResponse(rawInput: any): Json3CaptionData {
   // 若已经是解析好的 JSON 对象且含有 events
   if (typeof rawInput === 'object') {
     if (Array.isArray(rawInput.events)) {
-      // 深度清洗 segs 中的 HTML 转义字符（带空值守卫，避免畸形 null event 抛 TypeError）
-      for (const ev of rawInput.events) {
-        if (ev && Array.isArray(ev.segs)) {
-          for (const seg of ev.segs) {
-            if (seg && typeof seg.utf8 === 'string') {
-              seg.utf8 = decodeHtmlEntities(seg.utf8);
-            }
-          }
-        }
+      if (decodedCaptionObjects.has(rawInput)) {
+        return rawInput as Json3CaptionData;
       }
+      // 深度清洗 segs 中的 HTML 转义字符（带空值守卫，避免畸形 null event 抛 TypeError）
+      decodeEventsInPlace(rawInput.events);
+      decodedCaptionObjects.add(rawInput);
       return rawInput as Json3CaptionData;
     }
   }
@@ -253,15 +271,8 @@ export function normalizeCaptionResponse(rawInput: any): Json3CaptionData {
       try {
         const parsed = JSON.parse(trimmed);
         if (parsed && Array.isArray(parsed.events)) {
-          for (const ev of parsed.events) {
-            if (ev && Array.isArray(ev.segs)) {
-              for (const seg of ev.segs) {
-                if (seg && typeof seg.utf8 === 'string') {
-                  seg.utf8 = decodeHtmlEntities(seg.utf8);
-                }
-              }
-            }
-          }
+          decodeEventsInPlace(parsed.events);
+          decodedCaptionObjects.add(parsed);
           return parsed as Json3CaptionData;
         }
         // JSON 合法但不是可识别字幕结构：明确返回空，避免继续按 VTT/XML 误判
@@ -276,17 +287,23 @@ export function normalizeCaptionResponse(rawInput: any): Json3CaptionData {
 
     // 2. 明确 XML 前缀优先于宽泛 `-->` VTT 检测（防止 XML 正文出现 `--> 10:00` 被误判）
     if (trimmed.startsWith('<?xml') || trimmed.startsWith('<transcript') || trimmed.startsWith('<timedtext')) {
-      return parseXmlToCaptionData(trimmed);
+      const xmlData = parseXmlToCaptionData(trimmed);
+      decodedCaptionObjects.add(xmlData);
+      return xmlData;
     }
 
     // 3. WebVTT 格式检测
     if (trimmed.startsWith('WEBVTT') || /-->\s*\d{1,2}:\d{2}/.test(trimmed)) {
-      return parseVttToCaptionData(trimmed);
+      const vttData = parseVttToCaptionData(trimmed);
+      decodedCaptionObjects.add(vttData);
+      return vttData;
     }
 
     // 4. XML 兜底检测
     if (trimmed.includes('<transcript') || trimmed.includes('<timedtext') || trimmed.includes('<text ') || trimmed.includes('<p ')) {
-      return parseXmlToCaptionData(trimmed);
+      const xmlData = parseXmlToCaptionData(trimmed);
+      decodedCaptionObjects.add(xmlData);
+      return xmlData;
     }
   }
 

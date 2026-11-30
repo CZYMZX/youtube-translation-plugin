@@ -1,10 +1,12 @@
 import { defineConfig } from 'wxt';
 
 export default defineConfig({
+  // 项目全部模块均显式 ESM import，关闭 WXT 自动导入可消除 utils 转发导出的重复声明告警
+  imports: false,
   manifest: {
     name: 'YouTube 自动字幕断句翻译器 (YT Subtitle Segmenter & Translator)',
     description: '针对 YouTube 自动语音识别字幕（ASR）提供智能停顿断句、语义标点重构、双语对齐展示与多源实时翻译（Google / DeepSeek / Gemini / OpenAI）。',
-    version: '0.6.1',
+    version: '0.6.2',
     // unlimitedStorage：用户上传的字幕字体（单个可达 5MB）存 chrome.storage.local，
     // 不加这条会被 ~10MB 的默认配额挡住，写入直接抛 QUOTA_BYTES 错误。
     permissions: ['storage', 'unlimitedStorage'],

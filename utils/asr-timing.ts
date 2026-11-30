@@ -171,10 +171,16 @@ interface PreparedOffsetEvent {
   words: Array<{ text: string; startMs: number }>;
 }
 
-const offsetEventCache = new WeakMap<Json3CaptionData, PreparedOffsetEvent[]>();
+interface PreparedOffsetIndex {
+  events: PreparedOffsetEvent[];
+  /** 前缀最大 evEnd（单调不减），用于二分快速跳过全部 evEnd < lo 的前置事件 */
+  prefixMaxEnd: number[];
+}
+
+const offsetEventCache = new WeakMap<Json3CaptionData, PreparedOffsetIndex>();
 const frameEventCache = new WeakMap<Json3CaptionData, Array<{ t: number; text: string }>>();
 
-function getPreparedOffsetEvents(data: Json3CaptionData): PreparedOffsetEvent[] {
+function getPreparedOffsetIndex(data: Json3CaptionData): PreparedOffsetIndex {
   const cached = offsetEventCache.get(data);
   if (cached) return cached;
 
@@ -219,10 +225,18 @@ function getPreparedOffsetEvents(data: Json3CaptionData): PreparedOffsetEvent[] 
   }
 
   list.sort((a, b) => a.t - b.t);
-  if (data && typeof data === 'object') {
-    offsetEventCache.set(data, list);
+  const prefixMaxEnd = new Array<number>(list.length);
+  let maxEnd = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].evEnd > maxEnd) maxEnd = list[i].evEnd;
+    prefixMaxEnd[i] = maxEnd;
   }
-  return list;
+
+  const index: PreparedOffsetIndex = { events: list, prefixMaxEnd };
+  if (data && typeof data === 'object') {
+    offsetEventCache.set(data, index);
+  }
+  return index;
 }
 
 function getPreparedFrameEvents(data: Json3CaptionData): Array<{ t: number; text: string }> {
@@ -259,15 +273,26 @@ function collectOffsetWords(
   startMs: number,
   endMs: number
 ): OffsetTimeline | null {
-  const prepared = getPreparedOffsetEvents(data);
+  const { events: prepared, prefixMaxEnd } = getPreparedOffsetIndex(data);
   if (!prepared.length) return null;
 
   const lo = startMs - SENTENCE_PAD_MS;
   const hi = endMs + SENTENCE_PAD_MS;
+
+  // 二分定位首个 prefixMaxEnd[idx] >= lo 的下标，跳过所有前置已结束事件
+  let left = 0;
+  let right = prepared.length;
+  while (left < right) {
+    const mid = (left + right) >> 1;
+    if (prefixMaxEnd[mid] < lo) left = mid + 1;
+    else right = mid;
+  }
+
   const words: OffsetWord[] = [];
   let frames = 0;
 
-  for (const ev of prepared) {
+  for (let idx = left; idx < prepared.length; idx++) {
+    const ev = prepared[idx];
     if (ev.t > hi) break; // prepared 按 t 升序，超出右边界直接中止
     if (ev.evEnd < lo) continue;
 
@@ -597,45 +622,54 @@ export function inferAsrCharTimes(
   }
   if (inRange.length === 0) return empty;
 
-  // 2. 逐帧比对：该帧文本若是「最终文本」的前缀，则它覆盖到的位置都记上首次时间
-  const firstSeen: (number | null)[] = new Array(nChars).fill(null);
-  let touched = 0;
-  for (const ev of inRange) {
-    // 只认「前缀」关系：ASR 会在句尾追加，不会改写句中（码点口径、大小写不敏感逐字比对）
-    const frameChars = Array.from(ev.text);
-    if (frameChars.length > nChars) continue;
-    let isPrefix = true;
-    for (let i = 0; i < frameChars.length; i++) {
-      if (frameChars[i] !== chars[i]) { isPrefix = false; break; }
-    }
-    if (!isPrefix) continue;
-    for (let i = 0; i < frameChars.length && i < firstSeen.length; i++) {
-      if (firstSeen[i] === null) {
-        firstSeen[i] = ev.t;
-        touched++;
+  // 2. 逐帧比对：该帧文本若是「最终文本」的前缀，则它覆盖到的位置都记上首次时间。
+  // 先走严格匹配（保留单帧普通 CC 不被误判为 inferred）；若未形成有效多锚点序列（>=2 锚点且跨度>=200ms），
+  // 再用 eqChar 做大小写不敏感匹配，兼容 autoPunctuation 首字母大写后的英文递增帧。
+  const runPrefixPass = (ignoreCase: boolean) => {
+    const firstSeen: (number | null)[] = new Array(nChars).fill(null);
+    let touched = 0;
+    for (const ev of inRange) {
+      const frameChars = Array.from(ev.text);
+      if (frameChars.length > nChars) continue;
+      let isPrefix = true;
+      for (let i = 0; i < frameChars.length; i++) {
+        const ok = ignoreCase ? eqChar(frameChars[i], chars[i]) : frameChars[i] === chars[i];
+        if (!ok) { isPrefix = false; break; }
+      }
+      if (!isPrefix) continue;
+      for (let i = 0; i < frameChars.length && i < firstSeen.length; i++) {
+        if (firstSeen[i] === null) {
+          firstSeen[i] = ev.t;
+          touched++;
+        }
       }
     }
-  }
+    const anchored = firstSeen.filter((x): x is number => x !== null);
+    const distinctAnchors = new Set(anchored).size;
+    let minA = Number.POSITIVE_INFINITY;
+    let maxA = Number.NEGATIVE_INFINITY;
+    for (const a of anchored) {
+      if (a < minA) minA = a;
+      if (a > maxA) maxA = a;
+    }
+    const spanMs = anchored.length > 1 ? maxA - minA : 0;
+    const validSequence = distinctAnchors >= MIN_DISTINCT_ANCHORS && spanMs >= MIN_ANCHOR_SPAN_MS;
+    return { firstSeen, touched, distinctAnchors, validSequence };
+  };
 
-  // 3. 保险：distinctAnchors < 2 或时间跨度 < 200ms → 判为无有效帧序列，coverage 强制 0。
-  //    B 轨一次给全片时，6 帧覆盖整句却全锚在同一个 tStartMs，旧版会报 coverage=1.00
-  //    的「假绿」。firstSeenMs 仍原样返回（调用方还能据此插值），只是不许谎报命中率。
-  const anchored = firstSeen.filter((x): x is number => x !== null);
-  const distinctAnchors = new Set(anchored).size;
-  let minA = Number.POSITIVE_INFINITY;
-  let maxA = Number.NEGATIVE_INFINITY;
-  for (const a of anchored) {
-    if (a < minA) minA = a;
-    if (a > maxA) maxA = a;
+  let best = runPrefixPass(false);
+  if (!best.validSequence) {
+    const ci = runPrefixPass(true);
+    if (ci.validSequence) {
+      best = ci;
+    }
   }
-  const spanMs = anchored.length > 1 ? maxA - minA : 0;
-  const validSequence = distinctAnchors >= MIN_DISTINCT_ANCHORS && spanMs >= MIN_ANCHOR_SPAN_MS;
 
   return {
-    firstSeenMs: firstSeen,
-    coverage: validSequence && nChars > 0 ? touched / nChars : 0,
+    firstSeenMs: best.firstSeen,
+    coverage: best.validSequence && nChars > 0 ? best.touched / nChars : 0,
     frames: inRange.length,
-    distinctAnchors
+    distinctAnchors: best.distinctAnchors
   };
 }
 

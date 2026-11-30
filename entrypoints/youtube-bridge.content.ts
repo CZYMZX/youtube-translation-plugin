@@ -6,7 +6,7 @@ export default defineContentScript({
   runAt: 'document_start',
   main() {
     console.log(
-      '%c[YT-Sub-Translator v0.6.1]%c MAIN-world bridge loaded (Immersive Translate Mode)',
+      '%c[YT-Sub-Translator v0.6.2]%c MAIN-world bridge loaded (Immersive Translate Mode)',
       'background:#2563eb;color:#fff;font-weight:bold;padding:2px 6px;border-radius:3px',
       'color:#16a34a;font-weight:bold;margin-left:4px'
     );
@@ -37,6 +37,24 @@ export default defineContentScript({
         .filter((t) => !!t.baseUrl);
     }
 
+    function getCurrentUrlVideoId(): string {
+      try {
+        const v = new URLSearchParams(window.location.search).get('v');
+        if (v) return v;
+        const m = window.location.pathname.match(/^\/(?:live|embed)\/([A-Za-z0-9_-]{11})(?:\/|$)/);
+        return m ? m[1] : '';
+      } catch {
+        return '';
+      }
+    }
+
+    /** SPA 切视频后页面静态对象可能仍滞留首屏旧视频数据，必须匹配当前视频 ID 才可采信 */
+    function isPlayerResponseForCurrentVideo(resp: any, player: any): boolean {
+      const expectedVid = getCurrentUrlVideoId() || String(player?.getVideoData?.()?.video_id || '');
+      const respVid = resp?.videoDetails?.videoId;
+      return !!expectedVid && typeof respVid === 'string' && respVid === expectedVid;
+    }
+
     /**
      * 7 重途径全方位抓取 YouTube 播放器字幕音轨
      * 每一路都先校验"是否真的带 baseUrl"，无效则继续下一路。
@@ -51,19 +69,31 @@ export default defineContentScript({
         () => (player && typeof player.getCaptionTrackList === 'function' ? player.getCaptionTrackList() : null),
         // 途径 3: player.getPlayerResponse()
         () => player?.getPlayerResponse?.()?.captions?.playerCaptionsTracklistRenderer?.captionTracks,
-        // 途径 4: window.ytInitialPlayerResponse
-        () => (window as any).ytInitialPlayerResponse?.captions?.playerCaptionsTracklistRenderer?.captionTracks,
-        // 途径 5: window.ytplayer?.config?.args?.raw_player_response
+        // 途径 4: window.ytInitialPlayerResponse（仅当 videoDetails.videoId 匹配当前视频时有效）
+        () => {
+          const resp = (window as any).ytInitialPlayerResponse;
+          return isPlayerResponseForCurrentVideo(resp, player)
+            ? resp?.captions?.playerCaptionsTracklistRenderer?.captionTracks
+            : null;
+        },
+        // 途径 5: window.ytplayer?.config?.args?.raw_player_response（校验 videoId）
         () => {
           const cfg = (window as any).ytplayer?.config;
           let rawResp = cfg?.args?.raw_player_response;
           if (typeof rawResp === 'string') {
             rawResp = JSON.parse(rawResp);
           }
-          return rawResp?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+          return isPlayerResponseForCurrentVideo(rawResp, player)
+            ? rawResp?.captions?.playerCaptionsTracklistRenderer?.captionTracks
+            : null;
         },
-        // 途径 6: ytd-watch-flexy DOM 节点绑定的 playerData
-        () => (document.querySelector('ytd-watch-flexy') as any)?.playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks
+        // 途径 6: ytd-watch-flexy DOM 节点绑定的 playerData（校验 videoId）
+        () => {
+          const playerData = (document.querySelector('ytd-watch-flexy') as any)?.playerData;
+          return isPlayerResponseForCurrentVideo(playerData, player)
+            ? playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks
+            : null;
+        }
       ];
 
       for (const getTracks of providers) {
@@ -99,7 +129,10 @@ export default defineContentScript({
     function getSourceLang(): string {
       try {
         const player = getPlayer();
-        const resp = player?.getPlayerResponse?.() || (window as any).ytInitialPlayerResponse;
+        const initialResp = (window as any).ytInitialPlayerResponse;
+        const resp =
+          player?.getPlayerResponse?.() ||
+          (isPlayerResponseForCurrentVideo(initialResp, player) ? initialResp : null);
         const details = resp?.videoDetails;
         return details?.defaultAudioLanguage || details?.defaultAudioLanguageIso || '';
       } catch (e) {
@@ -216,6 +249,9 @@ export default defineContentScript({
           console.debug('[YT-Sub-Translator] 借鉴沉浸式翻译: 强制重置刷新字幕按钮...');
           btn.click();
           setTimeout(() => {
+            if (isAdPlaying()) return;
+            const curVid = String(getPlayer()?.getVideoData?.()?.video_id || '');
+            if (vid && curVid && curVid !== vid) return;
             if (btn.getAttribute('aria-pressed') !== 'true') {
               btn.click();
             }

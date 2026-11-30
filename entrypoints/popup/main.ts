@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * YouTube 智能字幕断句翻译器 - 扩展弹出设置面板 (Popup Main Controller)
- * 当前版本: v0.6.1 (独立高级设置页)
+ * 当前版本: v0.6.2 (独立高级设置页)
  *
  * 【v0.1.0 架构与设计规范统一守则（跨会话协作必读）】：
  * 1. 翻译服务引擎参数折叠规范：当选择大模型服务（DeepSeek、OpenAI、Gemini）时，
@@ -14,6 +14,14 @@
  */
 
 import { DEFAULT_SETTINGS, type ExtensionSettings } from '../../types';
+import { loadCustomFonts, stripCustomFonts } from '../../utils/storage';
+import { safeSendMessage } from '../../utils/runtime-safe';
+import {
+  ensureCustomFontRegistered,
+  findCustomFont,
+  fontStackOf,
+  type CustomFontPack
+} from '../../utils/fonts';
 import { GLOSSARY_CATEGORY_LABELS, type GlossaryCategory } from '../../utils/glossary';
 import {
   getAllGlossaryPacks,
@@ -194,6 +202,10 @@ const networkAlert = document.getElementById('network-alert') as HTMLElement;
 const networkAlertText = document.getElementById('network-alert-text') as HTMLElement;
 
 let currentSettings: ExtensionSettings = { ...DEFAULT_SETTINGS };
+/** 仅在 GET_SETTINGS 成功回包后置 true，防止读取失败时把默认值全量写回覆盖真实配置 */
+let settingsLoaded = false;
+/** 仅用于实时预览渲染字体，不参与 currentSettings 写盘 */
+let localCustomFonts: CustomFontPack[] = [];
 
 // 初始化
 document.addEventListener('DOMContentLoaded', async () => {
@@ -206,7 +218,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupSmoothSwitchers();
   /* 服务下拉由 PROVIDERS 动态填充（8 通道），必须早于 populateForm 设值 */
   renderServiceOptions();
-  await loadSettings();
+  await Promise.all([
+    loadSettings(),
+    loadCustomFonts().then((fonts) => {
+      localCustomFonts = fonts;
+    }).catch(() => {})
+  ]);
   bindEvents();
   await initPacksUI();
   bindPackSectionEvents();
@@ -219,8 +236,10 @@ document.addEventListener('DOMContentLoaded', async () => {
  * 检测当前网络是否支持 Google 翻译
  */
 function checkTranslationConnectivity() {
+  if (!settingsLoaded) return;
   if (currentSettings.service === 'google') {
-    chrome.runtime.sendMessage({ type: 'CHECK_GOOGLE_TRANSLATE_CONNECTION' }, (res) => {
+    safeSendMessage<{ canConnect?: boolean }>({ type: 'CHECK_GOOGLE_TRANSLATE_CONNECTION' }, (r) => {
+      const res = r.ok ? r.response : null;
       if (res && res.canConnect === false) {
         if (networkAlert) {
           networkAlert.classList.remove('hidden');
@@ -318,8 +337,12 @@ function setupSmoothSwitchers() {
 
     items.forEach((item, index) => {
       item.addEventListener('click', () => {
-        items.forEach((it) => it.classList.remove('active'));
+        items.forEach((it) => {
+          it.classList.remove('active');
+          it.setAttribute('aria-pressed', 'false');
+        });
         item.classList.add('active');
+        item.setAttribute('aria-pressed', 'true');
         (switcher as HTMLElement).style.setProperty('--active-index', String(index));
 
         if (targetId) {
@@ -352,8 +375,11 @@ function syncSmoothSwitchers() {
 
     const matchedIndex = items.findIndex((it) => it.getAttribute('data-value') === currentVal);
     if (matchedIndex !== -1) {
-      items.forEach((it) => it.classList.remove('active'));
-      items[matchedIndex].classList.add('active');
+      items.forEach((it, i) => {
+        const on = i === matchedIndex;
+        it.classList.toggle('active', on);
+        it.setAttribute('aria-pressed', String(on));
+      });
       (switcher as HTMLElement).style.setProperty('--active-index', String(matchedIndex));
     }
   });
@@ -364,16 +390,21 @@ function syncSmoothSwitchers() {
  */
 async function loadSettings() {
   return new Promise<void>((resolve) => {
-    chrome.runtime.sendMessage({ type: 'GET_SETTINGS' }, (res) => {
-      if (chrome.runtime.lastError) {
-        console.warn('[Popup] 读取设置失败:', chrome.runtime.lastError.message);
+    safeSendMessage<{ success?: boolean; settings?: ExtensionSettings }>({ type: 'GET_SETTINGS' }, (r) => {
+      const res = r.ok ? r.response : null;
+      if (!r.ok || !res || !res.success || !res.settings) {
+        settingsLoaded = false;
+        console.warn('[Popup] 读取设置失败:', r.ok ? '后台返回异常' : r.message);
         if (networkAlert && networkAlertText) {
           networkAlert.classList.remove('hidden');
           networkAlertText.textContent =
-            '读取本地设置失败，当前显示默认值；直接修改会覆盖原配置，请刷新后重试。';
+            '读取本地设置失败，当前仅显示默认值（已禁止自动覆写原配置），请刷新后重试。';
         }
-      } else if (res && res.success && res.settings) {
+      } else {
+        settingsLoaded = true;
         currentSettings = { ...DEFAULT_SETTINGS, ...res.settings };
+        // GET_SETTINGS 已剥离 customFonts，清理合并后回填的 []，防止后续 SAVE_SETTINGS 覆盖本地字体库
+        delete currentSettings.customFonts;
       }
       populateForm();
       resolve();
@@ -703,10 +734,12 @@ function toggleAiSectionVisibility() {
   const provider = activeProvider();
   if (provider.service === 'google') {
     aiConfigSection.classList.add('hidden');
+    aiAccordionHeader?.setAttribute('aria-expanded', 'false');
     return;
   }
 
   aiConfigSection.classList.remove('hidden');
+  aiAccordionHeader?.setAttribute('aria-expanded', String(aiConfigSection.classList.contains('expanded')));
   apiBaseUrlInput.placeholder = provider.defaultBaseUrl || '（Gemini 使用官方 SDK 端点）';
   /* 占位符不再拿预置型号当例子（预置型号已退出界面，见 docs/PROVIDER-MODELS.md） */
   modelNameInput.placeholder = '点「获取模型列表」拉取，或手填服务商支持的 model id';
@@ -799,16 +832,11 @@ let savePending = false;
 
 function sendSettingsSave() {
   savePending = false;
-  chrome.runtime.sendMessage(
-    {
-      type: 'SAVE_SETTINGS',
-      payload: currentSettings
-    },
-    () => {
-      // 读取 lastError，避免 popup 关闭时出现未处理的 runtime 警告
-      void chrome.runtime.lastError;
-    }
-  );
+  if (!settingsLoaded) return;
+  safeSendMessage({
+    type: 'SAVE_SETTINGS',
+    payload: stripCustomFonts(currentSettings)
+  });
 }
 
 /**
@@ -897,6 +925,8 @@ function persistSettings(immediate = false) {
   updateAiAccordionState();
   updatePreview();
 
+  if (!settingsLoaded) return;
+
   if (immediate) {
     clearTimeout(saveTimer);
     sendSettingsSave();
@@ -968,7 +998,8 @@ function bindEvents() {
   if (aiAccordionHeader) {
     aiAccordionHeader.addEventListener('click', (e) => {
       e.preventDefault();
-      aiConfigSection.classList.toggle('expanded');
+      const expanded = aiConfigSection.classList.toggle('expanded');
+      aiAccordionHeader.setAttribute('aria-expanded', String(expanded));
     });
   }
 
@@ -1064,10 +1095,10 @@ function bindEvents() {
   });
   aiColorInput?.addEventListener('input', () => persistSettings());
 
-  // 快捷色块点击
+  // 快捷色块点击与键盘触发（Enter / Space）
   const colorPresetDots = document.querySelectorAll('.color-preset-dot');
   colorPresetDots.forEach((dot) => {
-    dot.addEventListener('click', () => {
+    const activateDot = () => {
       const targetType = dot.parentElement?.getAttribute('data-target');
       const color = dot.getAttribute('data-color');
       if (!targetType || !color) return;
@@ -1091,6 +1122,14 @@ function bindEvents() {
         persistSettings(true);
       }
       updateColorDotActiveStates();
+    };
+    dot.addEventListener('click', activateDot);
+    dot.addEventListener('keydown', (e) => {
+      const key = (e as KeyboardEvent).key;
+      if (key === 'Enter' || key === ' ') {
+        e.preventDefault();
+        activateDot();
+      }
     });
   });
 
@@ -1114,9 +1153,11 @@ function bindEvents() {
   btnToggleKey.addEventListener('click', () => {
     if (apiKeyInput.type === 'password') {
       apiKeyInput.type = 'text';
+      btnToggleKey.setAttribute('aria-pressed', 'true');
       btnToggleKey.innerHTML = `<span style="display:inline-flex;width:14px;height:14px;align-items:center;">${ICON_PREVIEW_CLOSE}</span>`;
     } else {
       apiKeyInput.type = 'password';
+      btnToggleKey.setAttribute('aria-pressed', 'false');
       btnToggleKey.innerHTML = `<span style="display:inline-flex;width:14px;height:14px;align-items:center;">${ICON_PREVIEW_OPEN}</span>`;
     }
   });
@@ -1152,28 +1193,28 @@ async function fetchModelsFromApi() {
     fetchModelsStatus.textContent = `正在通过 ${provider.name} 的接口获取可用模型列表...`;
   }
 
-  const querySettings: ExtensionSettings = {
+  const querySettings: ExtensionSettings = stripCustomFonts({
     ...currentSettings,
     service: provider.service,
     providerId: provider.id,
     apiKey,
     apiBaseUrl
-  };
+  });
 
-  chrome.runtime.sendMessage(
+  safeSendMessage<{ success?: boolean; models?: ModelChoice[]; error?: string }>(
     {
       type: 'FETCH_MODELS',
       payload: { settings: querySettings }
     },
-    (res) => {
-      const runtimeErr = chrome.runtime.lastError;
+    (r) => {
+      const res = r.ok ? r.response : null;
       if (btnFetchModels) {
         btnFetchModels.disabled = false;
-        btnFetchModels.innerHTML = `<span style="display:inline-flex;width:12px;height:12px;align-items:center;margin-right:3px;">${ICON_REFRESH}</span>从 API 获取模型`;
+        btnFetchModels.innerHTML = `<span style="display:inline-flex;width:12px;height:12px;align-items:center;margin-right:3px;">${ICON_REFRESH}</span>获取模型列表`;
       }
-      if (runtimeErr) {
+      if (!r.ok) {
         if (fetchModelsStatus) {
-          renderStatus(fetchModelsStatus, 'sub-status-msg error', ICON_ALERT, `通信异常: ${runtimeErr.message || '后台无响应'}`);
+          renderStatus(fetchModelsStatus, 'sub-status-msg error', ICON_ALERT, `通信异常: ${r.message || '后台无响应'}`);
         }
         return;
       }
@@ -1234,10 +1275,10 @@ async function handleTestApi() {
   btnTestApi.disabled = true;
   btnTestApi.textContent = '测试中...';
 
-  persistSettings(true);
+  if (settingsLoaded) persistSettings(true);
   const provider = activeProvider();
   const activeModelName = currentSettings.modelName?.trim() || '';
-  const { customFonts: _omitFonts, ...lightSettings } = currentSettings;
+  const lightSettings = stripCustomFonts(currentSettings);
 
   const testSample = currentSettings.scenario === 'vtuber'
     ? ["Wait, chat, did you see that?! That was totally yabai www!"]
@@ -1245,7 +1286,7 @@ async function handleTestApi() {
 
   const startTime = performance.now();
 
-  chrome.runtime.sendMessage(
+  safeSendMessage<{ success?: boolean; translations?: string[]; error?: string }>(
     {
       type: 'TRANSLATE_BATCH',
       payload: {
@@ -1256,11 +1297,14 @@ async function handleTestApi() {
         bypassCache: true   // 关键：测试连接必须跳过缓存，进行真实的网络端点探测！
       }
     },
-    (res) => {
-      const runtimeErr = chrome.runtime.lastError;
+    (r) => {
+      const res = r.ok ? r.response : null;
       const latencyMs = Math.round(performance.now() - startTime);
       btnTestApi.disabled = false;
       btnTestApi.textContent = '测试连接与延迟';
+
+      // 请求期间若用户切换了服务商/厂牌，丢弃旧通道的响应，避免污染当前面板状态
+      if (activeProvider().id !== provider.id) return;
 
       if (latencyBadge) {
         latencyBadge.classList.remove('hidden');
@@ -1277,7 +1321,7 @@ async function handleTestApi() {
         }
       }
 
-      if (!runtimeErr && res && res.success && res.translations && res.translations.length > 0) {
+      if (r.ok && res && res.success && res.translations && res.translations.length > 0) {
         testStatus.className = 'status-msg success';
         let serviceLabel = 'Google 翻译';
         if (provider.service !== 'google') {
@@ -1300,7 +1344,7 @@ async function handleTestApi() {
           testStatus,
           'status-msg error',
           ICON_ALERT,
-          `连接失败 (耗时 ${latencyMs}ms)：${runtimeErr?.message || res?.error || '请求未响应'}`
+          `连接失败 (耗时 ${latencyMs}ms)：${(!r.ok ? r.message : res?.error) || '请求未响应'}`
         );
       }
     }
@@ -1318,6 +1362,7 @@ function updatePreview() {
     layoutOrder,
     scenario,
     reasoningEffort,
+    fontFamily,
     bgColor = '#0f172a',
     origColor = '#e2e8f0',
     transColor = '#38bdf8',
@@ -1338,6 +1383,14 @@ function updatePreview() {
 
   previewOrig.style.color = origColor;
   previewTrans.style.color = transColor;
+
+  const stack = fontStackOf(fontFamily, localCustomFonts);
+  for (const el of [previewOrig, previewTrans]) {
+    if (stack) el.style.fontFamily = stack;
+    else el.style.removeProperty('font-family');
+  }
+  const customFont = findCustomFont(localCustomFonts, fontFamily);
+  if (customFont) void ensureCustomFontRegistered(customFont);
 
   if (layoutOrder === 'translation_top') {
     previewTrans.style.fontSize = `${fontSize}px`;
@@ -1625,8 +1678,14 @@ function renderGlossaryPackList(): void {
     const card = document.createElement('div');
     card.className = 'pack-card clickable';
 
-    const main = document.createElement('div');
-    main.className = 'pack-main';
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'pack-main pack-preview-hit';
+    main.title = `预览「${pack.name}」术语条目`;
+    main.addEventListener('click', (e) => {
+      e.stopPropagation();
+      previewPack(pack);
+    });
     const nameRow = document.createElement('div');
     nameRow.className = 'pack-name-row';
     const name = document.createElement('span');

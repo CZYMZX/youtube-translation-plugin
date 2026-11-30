@@ -13,7 +13,8 @@ import {
   type ExtensionSettings,
   type ModelOption
 } from '../../types';
-import { getStoredSettings, saveStoredSettings } from '../../utils/storage';
+import { getStoredSettings, saveStoredSettings, stripCustomFonts } from '../../utils/storage';
+import { safeSendMessage } from '../../utils/runtime-safe';
 import {
   FREE_PROVIDER_ID,
   MAX_CUSTOM_MODELS,
@@ -174,7 +175,7 @@ async function boot(): Promise<void> {
         applyPreview();
         renderFontGrid();
         renderScenarios();
-        renderProviderList();
+        if (!isEditingProviderInput()) renderProviderList();
         renderFallbackOrder();
         renderScenePane();
       });
@@ -197,7 +198,14 @@ async function boot(): Promise<void> {
     window.clearTimeout(saveTimer);
     const toSave = pendingPatch;
     pendingPatch = {};
-    void saveStoredSettings(toSave);
+    void saveStoredSettings(toSave)
+      .then((saved) => {
+        settings = saved;
+        setSaveState('saved');
+      })
+      .catch(() => {
+        setSaveState('error');
+      });
   };
   window.addEventListener('pagehide', flushPendingSettings);
   document.addEventListener('visibilitychange', () => {
@@ -1294,6 +1302,7 @@ function syncFontTabs(): void {
     const on = btn.dataset.fontLang === fontLang;
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-selected', String(on));
+    btn.tabIndex = on ? 0 : -1;
     if (on) seg.style.setProperty('--seg-index', String(buttons.indexOf(btn)));
   });
 }
@@ -1492,8 +1501,9 @@ function renderPendingFonts(): void {
     nameInput.value = item.name;
     nameInput.placeholder = '字体名称';
     nameInput.autocomplete = 'off';
+    nameInput.setAttribute('aria-label', `「${item.file.name}」的显示名称`);
     nameInput.addEventListener('input', () => {
-      pendingFonts[index].name = nameInput.value.trim() || item.name;
+      pendingFonts[index].name = nameInput.value.trim();
     });
 
     const select = document.createElement('select');
@@ -1605,9 +1615,10 @@ async function commitPendingFonts(): Promise<void> {
   const packs: CustomFontPack[] = [];
   for (const item of pendingFonts) {
     const id = createCustomFontId([...existing, ...packs]);
+    const fallbackName = item.file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 40) || '未命名字体';
     packs.push({
       id,
-      name: item.name.trim().slice(0, 40) || '未命名字体',
+      name: item.name.trim().slice(0, 40) || fallbackName,
       language: item.language,
       format: item.format,
       size: item.size,
@@ -1652,6 +1663,29 @@ function bindFontEvents(): void {
     if (!next || next === fontLang) return;
     fontLang = next;
     renderFontGrid();
+  });
+
+  // tablist 键盘导航（← → / Home / End），符合 ARIA APG
+  seg?.addEventListener('keydown', (event) => {
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (!keys.includes((event as KeyboardEvent).key)) return;
+    const buttons = Array.from(seg.querySelectorAll<HTMLButtonElement>('button[data-font-lang]'));
+    if (buttons.length === 0) return;
+    const current = buttons.findIndex((b) => b.dataset.fontLang === fontLang);
+    let nextIdx = current < 0 ? 0 : current;
+    const key = (event as KeyboardEvent).key;
+    if (key === 'ArrowLeft') nextIdx = (current - 1 + buttons.length) % buttons.length;
+    else if (key === 'ArrowRight') nextIdx = (current + 1) % buttons.length;
+    else if (key === 'Home') nextIdx = 0;
+    else if (key === 'End') nextIdx = buttons.length - 1;
+    event.preventDefault();
+    const nextBtn = buttons[nextIdx];
+    const nextLang = nextBtn?.dataset.fontLang as FontLang | undefined;
+    if (nextLang) {
+      fontLang = nextLang;
+      renderFontGrid();
+      seg.querySelector<HTMLButtonElement>(`button[data-font-lang="${nextLang}"]`)?.focus();
+    }
   });
 
   $('#btn-upload-font')?.addEventListener('click', () => {
@@ -1722,6 +1756,7 @@ function renderPackList(): void {
 
     btn.append(top, meta);
     btn.addEventListener('click', () => {
+      discardUnsavedNewEntry();
       activePackId = pack.id;
       editingIndex = -1;
       /* 就地换选中态：重建列表会让新节点直接落成终态，高亮过渡看不到 */
@@ -1810,6 +1845,12 @@ function editCell(field: 'ja' | 'zh' | 'en', value: string): HTMLTableCellElemen
   input.className = 'gloss-input';
   input.value = value;
   input.dataset.field = field;
+  const fieldLabels: Record<'ja' | 'zh' | 'en', string> = {
+    ja: '日文原词',
+    zh: '中文译名',
+    en: '英文或罗马字'
+  };
+  input.setAttribute('aria-label', fieldLabels[field]);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') saveEditing();
     if (e.key === 'Escape') cancelEditing();
@@ -1823,6 +1864,7 @@ function editCategoryCell(category: GlossaryCategory): HTMLTableCellElement {
   const select = document.createElement('select');
   select.className = 'gloss-input';
   select.dataset.field = 'category';
+  select.setAttribute('aria-label', '术语分类');
   for (const [value, label] of Object.entries(GLOSSARY_CATEGORY_LABELS)) {
     const opt = document.createElement('option');
     opt.value = value;
@@ -1867,7 +1909,9 @@ function opCell(index: number, editing: boolean): HTMLTableCellElement {
         toast('内置术语库只读，可先「另存为自定义副本」');
         return;
       }
-      editingIndex = index;
+      const removedNewAt0 = editingIsNew && editingIndex === 0;
+      discardUnsavedNewEntry();
+      editingIndex = removedNewAt0 && index > 0 ? index - 1 : index;
       renderTable();
     });
 
@@ -1892,6 +1936,18 @@ function editablePack(): GlossaryPack | undefined {
 }
 
 let editingIsNew = false;
+
+/** 切包或切行编辑时丢弃未保存的空白新增条目，避免 `{ ja: '', zh: '' }` 残留在包数据中 */
+function discardUnsavedNewEntry(): void {
+  if (editingIsNew && editingIndex >= 0) {
+    const pack = editablePack();
+    if (pack && editingIndex < pack.entries.length && !pack.entries[editingIndex].ja && !pack.entries[editingIndex].zh) {
+      pack.entries.splice(editingIndex, 1);
+    }
+  }
+  editingIndex = -1;
+  editingIsNew = false;
+}
 
 function saveEditing(): void {
   const pack = editablePack();
@@ -1920,14 +1976,7 @@ function saveEditing(): void {
 }
 
 function cancelEditing(): void {
-  if (editingIsNew && editingIndex >= 0) {
-    const pack = editablePack();
-    if (pack && editingIndex < pack.entries.length && !pack.entries[editingIndex].ja && !pack.entries[editingIndex].zh) {
-      pack.entries.splice(editingIndex, 1);
-    }
-  }
-  editingIndex = -1;
-  editingIsNew = false;
+  discardUnsavedNewEntry();
   renderTable();
 }
 
@@ -1940,6 +1989,7 @@ async function deleteEntry(index: number): Promise<void> {
 
   pack.entries.splice(index, 1);
   editingIndex = -1;
+  editingIsNew = false;
   await persistGlossary('已删除条目');
 }
 
@@ -1966,6 +2016,7 @@ function bindGlossaryEvents(): void {
   });
 
   $('#btn-add-entry')?.addEventListener('click', () => {
+    discardUnsavedNewEntry();
     const pack = editablePack();
     if (!pack) {
       toast('内置术语库只读，请先另存为自定义副本');
@@ -2375,16 +2426,16 @@ export function glossaryTemplatePrompt(): string {
     '## 顶层字段（只允许这 4 个）',
     '| 字段 | 必填 | 限制 | 说明 |',
     '|---|---|---|---|',
-    '| name | ✅ | 字符串，1~40 字 | 术语库名称；与内置类别同名时自动加「（自定义）」后缀 |',
-    '| entries | ✅ | 数组，1~2000 条 | 术语条目列表 |',
+    '| name | 必填 | 字符串，1~40 字 | 术语库名称；与内置类别同名时自动加「（自定义）」后缀 |',
+    '| entries | 必填 | 数组，1~2000 条 | 术语条目列表 |',
     '| description | 否 | 字符串 | 列表页展示的描述 |',
     '| version | 否 | 数字 | 建议填 1，便于后续兼容 |',
     '',
     '## 条目字段（entries 里每一项，只允许这 6 个）',
     '| 字段 | 必填 | 限制 | 说明 |',
     '|---|---|---|---|',
-    '| ja | ✅ | 1~60 字 | 日文原词，匹配主键；翻译时按子串匹配原文 |',
-    '| zh | ✅ | 1~120 字 | 中文译名（会强制 AI 使用） |',
+    '| ja | 必填 | 1~60 字 | 日文原词，匹配主键；翻译时按子串匹配原文 |',
+    '| zh | 必填 | 1~120 字 | 中文译名（会强制 AI 使用） |',
     '| en | 否 | 字符串 | 英文/罗马字，仅展示与检索 |',
     '| category | 否 | talent / group / game / song / term | 缺省按 term |',
     '| source | 否 | 字符串（建议 URL） | 来源；缺省记为「用户上传」 |',
@@ -2413,8 +2464,8 @@ export function sceneTemplatePrompt(): string {
     '## 顶层字段（只允许这 5 个）',
     '| 字段 | 必填 | 限制 | 说明 |',
     '|---|---|---|---|',
-    '| name | ✅ | 1~40 字 | 场景名称，列表展示 |',
-    '| prompt | ✅ | 20~4000 字 | 场景提示词，作为 system prompt 的场景段注入 |',
+    '| name | 必填 | 1~40 字 | 场景名称，列表展示 |',
+    '| prompt | 必填 | 20~4000 字 | 场景提示词，作为 system prompt 的场景段注入 |',
     '| description | 否 | 字符串 | 场景说明 |',
     '| hint | 否 | 字符串 | 示例（如适合的视频类型） |',
     '| version | 否 | 数字 | 建议 1 |',
@@ -2821,6 +2872,7 @@ function providerConfigEl(provider: Provider): HTMLElement {
   eye.className = 'btn btn-icon';
   eye.title = '显示 / 隐藏';
   eye.setAttribute('aria-label', `显示或隐藏 ${provider.name} 的 API Key`);
+  eye.setAttribute('aria-pressed', 'false');
   eye.dataset.fk = `keyeye:${provider.id}`;
   eye.dataset.providerKeyToggle = provider.id;
   /* 眼睛是界面图标（不是品牌图形），沿用页面上已有的那一个 */
@@ -2847,6 +2899,7 @@ function providerConfigEl(provider: Provider): HTMLElement {
   /* 高级：Base URL 默认收起 —— 绝大多数人只填 Key，端点只在用中转站时才需要动 */
   const advanced = document.createElement('details');
   advanced.className = 'provider-advanced';
+  advanced.dataset.providerAdvanced = provider.id;
   /* 与静态的 #scene-spec 同一套标记：bindDetailsMotion 按这个属性扫，少一处遗漏就少一次瞬跳 */
   advanced.dataset.detailsMotion = 'true';
   const summary = document.createElement('summary');
@@ -3105,11 +3158,59 @@ function restoreProviderFocus(snap: FocusSnapshot | null, explicitKey = ''): voi
   }
 }
 
+type ProviderPanelUiState = {
+  openAdvancedIds: Set<string>;
+  visibleKeyIds: Set<string>;
+};
+
+/** 正在厂牌输入框内键入 Key / Base URL 时返回 true，用于抑制 320ms 保存回声重建列表 */
+function isEditingProviderInput(): boolean {
+  const activeEl = document.activeElement as HTMLInputElement | null;
+  return Boolean(
+    activeEl &&
+    $('#provider-list')?.contains(activeEl) &&
+    (activeEl.dataset.providerKey || activeEl.dataset.providerBase)
+  );
+}
+
+function captureProviderPanelUiState(): ProviderPanelUiState {
+  return {
+    openAdvancedIds: new Set(
+      $$<HTMLDetailsElement>('#provider-list details.provider-advanced[open]')
+        .map((el) => el.dataset.providerAdvanced || '')
+        .filter(Boolean)
+    ),
+    visibleKeyIds: new Set(
+      $$<HTMLInputElement>('#provider-list input[data-provider-key]')
+        .filter((el) => el.type === 'text')
+        .map((el) => el.dataset.providerKey || '')
+        .filter(Boolean)
+    )
+  };
+}
+
+function restoreProviderPanelUiState(host: HTMLElement, state: ProviderPanelUiState): void {
+  for (const id of state.openAdvancedIds) {
+    const details = host.querySelector<HTMLDetailsElement>(`details.provider-advanced[data-provider-advanced="${attrValue(id)}"]`);
+    if (details) {
+      details.open = true;
+      details.querySelector<HTMLElement>(':scope > .details-body')?.classList.add('is-open');
+    }
+  }
+  for (const id of state.visibleKeyIds) {
+    const input = host.querySelector<HTMLInputElement>(`input[data-provider-key="${attrValue(id)}"]`);
+    const eye = host.querySelector<HTMLButtonElement>(`button[data-provider-key-toggle="${attrValue(id)}"]`);
+    if (input) input.type = 'text';
+    if (eye) eye.setAttribute('aria-pressed', 'true');
+  }
+}
+
 function renderProviderList(): void {
   const host = $('#provider-list');
   if (!host) return;
 
   const snap = captureProviderFocus();
+  const uiState = captureProviderPanelUiState();
   const explicitKey = focusKeyAfterRender;
   focusKeyAfterRender = '';
 
@@ -3120,6 +3221,7 @@ function renderProviderList(): void {
     host.appendChild(providerGroupEl(provider));
   }
 
+  restoreProviderPanelUiState(host, uiState);
   syncServiceChrome();
   restoreProviderFocus(snap, explicitKey);
   /* 常规分区「翻译服务」的折叠块与这里是同一份数据：一起刷新，两处永远不会说两套话 */
@@ -3947,36 +4049,43 @@ function fetchModels(providerId: string): void {
   }
   if (status) status.textContent = `正在向 ${provider.name} 拉取可用模型…`;
 
-  const querySettings: ExtensionSettings = {
+  const querySettings: ExtensionSettings = stripCustomFonts({
     ...settings,
     service: provider.service,
     apiKey: key,
     apiBaseUrl: providerBase(provider)
-  };
-
-  chrome.runtime.sendMessage({ type: 'FETCH_MODELS', payload: { settings: querySettings } }, (res) => {
-    void chrome.runtime.lastError;
-    const statusNow = document.querySelector<HTMLElement>(`#provider-list [data-fk="status:${provider.id}"]`);
-
-    if (res && res.success && Array.isArray(res.models) && res.models.length > 0) {
-      onlineModels[provider.id] = res.models as ModelOption[];
-      chrome.storage.local.set({ [cachedModelsKey(provider.id)]: res.models });
-      focusKeyAfterRender = `fetch:${provider.id}`;
-      renderProviderList();
-      const after = document.querySelector<HTMLElement>(`#provider-list [data-fk="status:${provider.id}"]`);
-      if (after) after.textContent = `已获取 ${res.models.length} 个模型（在线在前、预设补后），点任意一行即生效。`;
-      toast(`获取到 ${res.models.length} 个可用模型`);
-      return;
-    }
-
-    /* 失败时按钮没被重绘过，直接就地恢复 */
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = label;
-    }
-    if (statusNow) statusNow.textContent = `获取失败：${res?.error || '接口未返回模型列表'}`;
-    toast('获取模型失败，请检查 Key 与 Base URL');
   });
+
+  safeSendMessage<{ success?: boolean; models?: ModelOption[]; error?: string }>(
+    { type: 'FETCH_MODELS', payload: { settings: querySettings } },
+    (r) => {
+      const res = r.ok ? r.response : null;
+      const statusNow = document.querySelector<HTMLElement>(`#provider-list [data-fk="status:${provider.id}"]`);
+
+      if (r.ok && res && res.success && Array.isArray(res.models) && res.models.length > 0) {
+        onlineModels[provider.id] = res.models as ModelOption[];
+        chrome.storage.local.set({ [cachedModelsKey(provider.id)]: res.models });
+        focusKeyAfterRender = `fetch:${provider.id}`;
+        renderProviderList();
+        const after = document.querySelector<HTMLElement>(`#provider-list [data-fk="status:${provider.id}"]`);
+        if (after) after.textContent = `已获取 ${res.models.length} 个模型（在线在前、预设补后），点任意一行即生效。`;
+        toast(`获取到 ${res.models.length} 个可用模型`);
+        return;
+      }
+
+      /* 失败时按钮没被重绘过，直接就地恢复 */
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+      if (statusNow) {
+        statusNow.textContent = !r.ok
+          ? `获取失败：${r.message || '后台无响应'}`
+          : `获取失败：${res?.error || '接口未返回模型列表'}`;
+      }
+      toast('获取模型失败，请检查 Key 与 Base URL');
+    }
+  );
 }
 
 /* ══════════════════════════ 连通性测试（厂牌面板内） ══════════════════════════
@@ -3992,7 +4101,7 @@ function fetchModels(providerId: string): void {
  *      旧循环不会把结果写进别的厂牌。
  */
 function latencyQueryFor(provider: Provider, modelId: string): ExtensionSettings {
-  return {
+  return stripCustomFonts({
     ...settings,
     /* 只用来看「这个厂牌这个型号通不通」，不写回 settings */
     providerId: provider.id,
@@ -4000,7 +4109,7 @@ function latencyQueryFor(provider: Provider, modelId: string): ExtensionSettings
     apiBaseUrl: providerBase(provider),
     apiKey: providerKeyOf(provider),
     modelName: modelId
-  };
+  });
 }
 
 /** 一次真实翻译往返（与弹窗 handleTestApi 同口径：1 句样例 + noFallback + bypassCache） */
@@ -4025,32 +4134,28 @@ function translatePing(query: ExtensionSettings): Promise<LatencyResult> {
       });
     }, LATENCY_TIMEOUT_MS);
 
-    try {
-      chrome.runtime.sendMessage(
-        {
-          type: 'TRANSLATE_BATCH',
-          payload: {
-            texts: [LATENCY_PROBE_TEXT],
-            targetLang: query.targetLang,
-            settings: query,
-            noFallback: true, // 测试不许偷偷回退到 Google，否则测的不是这个端点
-            bypassCache: true // 必须真实发一次请求，命中缓存就量不到网络
-          }
-        },
-        (res) => {
-          void chrome.runtime.lastError;
-          const ms = Math.round(performance.now() - started);
-          const ok = Boolean(res && res.success && Array.isArray(res.translations) && res.translations.length > 0);
-          finish({ ok, ms, error: ok ? undefined : res?.error || '请求未响应' });
+    safeSendMessage<{ success?: boolean; translations?: string[]; error?: string }>(
+      {
+        type: 'TRANSLATE_BATCH',
+        payload: {
+          texts: [LATENCY_PROBE_TEXT],
+          targetLang: query.targetLang,
+          settings: query,
+          noFallback: true, // 测试不许偷偷回退到 Google，否则测的不是这个端点
+          bypassCache: true // 必须真实发一次请求，命中缓存就量不到网络
         }
-      );
-    } catch (err) {
-      finish({
-        ok: false,
-        ms: Math.round(performance.now() - started),
-        error: (err as Error).message.slice(0, 80)
-      });
-    }
+      },
+      (r) => {
+        const res = r.ok ? r.response : null;
+        const ms = Math.round(performance.now() - started);
+        const ok = Boolean(r.ok && res && res.success && Array.isArray(res.translations) && res.translations.length > 0);
+        finish({
+          ok,
+          ms,
+          error: ok ? undefined : ((!r.ok ? r.message : res?.error) || '请求未响应')
+        });
+      }
+    );
   });
 }
 
@@ -4166,7 +4271,10 @@ function toggleProviderPanel(providerId: string): void {
 function toggleProviderKeyVisibility(providerId: string): void {
   const input = document.querySelector<HTMLInputElement>(`#provider-list [data-fk="key:${providerId}"]`);
   if (!input) return;
-  input.type = input.type === 'password' ? 'text' : 'password';
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  const eye = document.querySelector<HTMLButtonElement>(`#provider-list [data-fk="keyeye:${providerId}"]`);
+  eye?.setAttribute('aria-pressed', String(show));
 }
 
 /** Key 输入：只写**这个厂牌**的格子；它正好是正在用的那个时，同步 apiKey（请求层读的是 apiKey） */
@@ -4277,6 +4385,13 @@ let editingCustomIndex = -1;
 /** 弹层当前作用于哪个厂牌 */
 let customDialogProviderId = '';
 
+function setCustomModelError(message: string): void {
+  const el = $('#cm-error');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+}
+
 function openCustomDialog(providerId: string, index = -1): void {
   const provider = getProvider(providerId);
   const dialog = $('#custom-model-dialog') as HTMLDialogElement | null;
@@ -4290,6 +4405,7 @@ function openCustomDialog(providerId: string, index = -1): void {
   const id = $('#cm-id') as HTMLInputElement | null;
   if (label) label.value = entry?.label ?? '';
   if (id) id.value = entry?.id ?? '';
+  setCustomModelError('');
 
   const title = $('#cm-title');
   if (title) title.textContent = entry ? '编辑自定义模型' : '自定义模型';
@@ -4303,6 +4419,7 @@ function openCustomDialog(providerId: string, index = -1): void {
 function closeCustomDialog(): void {
   const dialog = $('#custom-model-dialog') as HTMLDialogElement | null;
   editingCustomIndex = -1;
+  setCustomModelError('');
   closeDialogAnimated(dialog);
 }
 
@@ -4315,12 +4432,12 @@ async function saveCustomModel(): Promise<void> {
 
   const id = (idInput?.value || '').trim();
   if (!id) {
-    toast('请填写 model id');
+    setCustomModelError('请填写 model id');
     idInput?.focus();
     return;
   }
   if (!/^[A-Za-z0-9._:/-]{1,120}$/.test(id)) {
-    toast('model id 只能用字母、数字与 . _ : / -');
+    setCustomModelError('model id 只能用字母、数字与 . _ : / -');
     idInput?.focus();
     return;
   }
@@ -4329,13 +4446,15 @@ async function saveCustomModel(): Promise<void> {
   const wasEditing = editingCustomIndex;
   /* 去重按「厂牌 + id」：同一个 id 在两家厂牌下是两条不同的配置 */
   if (list.some((m, i) => i !== wasEditing && (m.providerId || '') === provider.id && m.id === id)) {
-    toast(`「${provider.name}」下已经有这个 model id 了`);
+    setCustomModelError(`「${provider.name}」下已经有这个 model id 了`);
+    idInput?.focus();
     return;
   }
   if (wasEditing < 0 && list.length >= MAX_CUSTOM_MODELS) {
-    toast(`最多 ${MAX_CUSTOM_MODELS} 个自定义模型`);
+    setCustomModelError(`最多 ${MAX_CUSTOM_MODELS} 个自定义模型`);
     return;
   }
+  setCustomModelError('');
 
   const before = wasEditing >= 0 ? list[wasEditing] : undefined;
   const entry: CustomModelEntry = {
@@ -4413,6 +4532,7 @@ function bindMiscEvents(): void {
   $('#cm-save')?.addEventListener('click', () => void saveCustomModel());
   $('#custom-model-dialog')?.addEventListener('close', () => {
     editingCustomIndex = -1;
+    setCustomModelError('');
   });
   for (const id of ['#cm-id', '#cm-label']) {
     $(id)?.addEventListener('keydown', (e) => {
@@ -4455,21 +4575,14 @@ function bindMiscEvents(): void {
 
 /** 通过 Background 代理执行缓存操作（同时清理后台内存缓存与扩展源 IDB），无后台时回退直调 */
 function sendBgCacheMessage<T>(msg: unknown): Promise<{ proxied: true; data: T } | { proxied: false }> {
-  if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
-    return Promise.resolve({ proxied: false });
-  }
   return new Promise((resolve) => {
-    try {
-      chrome.runtime.sendMessage(msg, (res: any) => {
-        if (chrome.runtime.lastError || !res || res.success !== true) {
-          resolve({ proxied: false });
-          return;
-        }
-        resolve({ proxied: true, data: res.data as T });
-      });
-    } catch {
-      resolve({ proxied: false });
-    }
+    safeSendMessage<{ success?: boolean; data?: T }>(msg, (r) => {
+      if (!r.ok || !r.response || r.response.success !== true) {
+        resolve({ proxied: false });
+        return;
+      }
+      resolve({ proxied: true, data: r.response.data as T });
+    });
   });
 }
 

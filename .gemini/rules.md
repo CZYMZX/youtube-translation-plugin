@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > - **唯一真相源**：本 Git 仓库 `E:\Antigravity\youtube-translation-plugin`（不再依赖外部空壳目录或 WorkBuddy 外部文档）。
-> - **当前基线版本**：**0.6.1**（`master` 在 `v0.6.1` 基础上含抽屉 5s 归位与页内 AI 精翻缓存/重译热修），版本号遵循 `0.x.y` 递增，严禁回退为 `1.0.x`。
+> - **当前基线版本**：**0.6.2**（全仓体检修复、无障碍加固与工程治理收口），版本号遵循 `0.x.y` 递增，严禁回退为 `1.0.x`。
 > - **Swarm 协同入口**：多人/多代理协作分工与路由规则见 [docs/SWARM-ROUTING.md](file:///E:/Antigravity/youtube-translation-plugin/docs/SWARM-ROUTING.md) 与 [AGENTS.md](file:///E:/Antigravity/youtube-translation-plugin/AGENTS.md)。
 
 ---
@@ -16,7 +16,7 @@
    - 除非用户明确指示提交/发版，否则不自行 `git commit`、`git tag` 或 `git push`；推送时必须核对 `origin`（Gitee）与 `github`（GitHub）双远端一致性。
 3. **测试判绿看退出码**
    - 统一使用 `npx tsc --noEmit` 与 `npm test` 退出码（0 为通过）作为判据，严禁只用 `grep` 扫日志。
-   - 当前回归基线：**16 个测试文件 / 1639 打印项 / 约 1727 条断言**。
+   - 当前回归基线：**16 个测试文件 / 1664 打印项 / 约 1752 条断言**。
 4. **VSR 最高红线（视频浮层零滤镜）**
    - `entrypoints/content/overlay-styles.ts` 中 **`filter` 与 `backdrop-filter`（含 `-webkit-` 前缀）的 CSS 声明数必须恒为 0**（注释里也不要出现相关属性名，防止扫描误报）。
    - **原因**：在播放器视频上方叠加任何 CSS 滤镜或毛玻璃都会迫使 Chromium 将视频帧拉入页面合成层，导致 NVIDIA RTX Video Super Resolution（VSR）超分失效。
