@@ -30,3 +30,13 @@ desktop.ini
 
 # 过程性记录（原始转写体积大，仅保留整理版）
 docs/conversations/transcript_raw.jsonl
+
+# Antigravity 本地会话归档（不入公开库）
+.agy_conversations/
+
+# ASR 实时听译原型本机配置与运行日志（防绝对路径与日志泄漏）
+experiments/asr-live-test/bridge/config.json
+experiments/asr-live-test/bridge/native-host.bat
+experiments/asr-live-test/bridge/com.yt.asrlive.bridge.json
+experiments/asr-live-test/bridge/node-path.txt
+experiments/asr-live-test/bridge/bridge.log
