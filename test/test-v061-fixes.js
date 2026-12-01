@@ -19,10 +19,22 @@ import { buildAsrCharTimings, inferAsrCharTimes } from '../utils/asr-timing.ts';
 import { detectLyricTrack, dedupeLyricEvents } from '../utils/lyric-track.ts';
 import { validateGlossaryPack, collectGlossaryEntries, loadCustomPacks, CUSTOM_GLOSSARY_KEY, CUSTOM_SCENE_KEY } from '../utils/packs.ts';
 import { findGlossaryMatches, buildGlossaryPromptBlock } from '../utils/glossary.ts';
-import { mapRawItemsToSlots, parseRetrySingle, translateSentenceBatchDetailed, translateWithLlmChannel } from '../utils/translator.ts';
+import {
+  mapRawItemsToSlots,
+  parseRetrySingle,
+  translateSentenceBatchDetailed,
+  translateWithLlmChannel,
+  detectTranslationDegeneration,
+  isLoopbackBaseUrl
+} from '../utils/translator.ts';
 import { buildAnnotationRule } from '../utils/prompt-layers.ts';
 import { TranslationQueue } from '../utils/translation-queue.ts';
-import { buildAiTrackRecord, planResume } from '../utils/ai-track-cache.ts';
+import {
+  buildAiTrackRecord,
+  planResume,
+  buildResumeBatches,
+  collectBatchContextBefore
+} from '../utils/ai-track-cache.ts';
 
 console.log('--- 测试: v0.6.1 全面修复与新特性回归 ---');
 
@@ -505,6 +517,200 @@ function check(name, cond, detail) {
     /isPlayerResponseForCurrentVideo\(resp,\s*player\)/.test(bridgeSrc) &&
     /isPlayerResponseForCurrentVideo\(rawResp,\s*player\)/.test(bridgeSrc) &&
     /isPlayerResponseForCurrentVideo\(playerData,\s*player\)/.test(bridgeSrc));
+}
+
+/* ── 7. v0.6.2 轻量精细优化回归（防劈词 / 退化守门 / 本机免 Key / 静音切批） ── */
+{
+  const jaSettings = { ...DEFAULT_SETTINGS, pauseThreshold: 450, minWordsPerSentence: 2, segmentationLanguage: 'ja' };
+  const makeJaStream = (pairs) =>
+    segmentCaptionTokens(
+      extractCaptionTokens({
+        events: pairs.map(([t, s, e]) => ({
+          tStartMs: s,
+          dDurationMs: Math.max(100, e - s),
+          segs: [{ utf8: t }]
+        }))
+      }),
+      jaSettings
+    );
+
+  // 7.1 高频独立实词不再被单假名前缀误伤粘连
+  for (const word of ['わたし', 'しかし', 'とにかく', 'もちろん', 'みんな']) {
+    const out = makeJaStream([
+      ['今日は', 0, 300],
+      ['配信を', 350, 700],
+      ['見よう', 750, 1100],
+      [word, 1700, 2100],
+      ['楽しく', 2150, 2500],
+      ['話そう', 2550, 2900]
+    ]);
+    check(`[v0.6.2] 高频独立实词「${word}」达停顿不被单假名误伤粘连`,
+      out.length >= 2 && out.some((s) => s.text.startsWith(word)),
+      JSON.stringify(out.map((s) => s.text)));
+  }
+
+  // 7.2 边界协同：です + しごとが 达停顿放行；ます + ていました 与 つけ + たんやけど 仍拦截
+  const releaseOut = makeJaStream([
+    ['今日は', 0, 300],
+    ['いい日です', 350, 800],
+    ['しごとが', 1400, 1800],
+    ['山ほど', 1850, 2200],
+    ['あります', 2250, 2600]
+  ]);
+  check('[v0.6.2] 「です」+「しごとが」达停顿协同放行断句',
+    releaseOut.length >= 2 && releaseOut.some((s) => s.text.startsWith('しごとが')),
+    JSON.stringify(releaseOut.map((s) => s.text)));
+
+  const guardInflect = makeJaStream([
+    ['ずっと', 0, 300],
+    ['まってます', 350, 800],
+    ['ていました', 1400, 1900],
+    ['本当に', 1950, 2300]
+  ]);
+  check('[v0.6.2] 「ます」+「ていました」仍被防劈词守卫拦截',
+    guardInflect.length === 1 && !guardInflect.some((s) => s.text.startsWith('ていました')),
+    JSON.stringify(guardInflect.map((s) => s.text)));
+
+  const guardMulti = makeJaStream([
+    ['急いで', 0, 300],
+    ['配信つけ', 350, 800],
+    ['たんやけど', 1400, 1850],
+    ['食べていい', 1900, 2300]
+  ]);
+  check('[v0.6.2] 「つけ」+「たんやけど」仍被多字接续前缀守卫拦截',
+    !guardMulti.some((s) => s.text.startsWith('たんやけど')),
+    JSON.stringify(guardMulti.map((s) => s.text)));
+
+  // 7.3 译文退化守门员 detectTranslationDegeneration
+  check('[v0.6.2] 退化守门拦截高比例残留假名',
+    detectTranslationDegeneration('今日はとてもいい天気ですね', '今日はとてもいい天気', 'zh-CN') !== null);
+  check('[v0.6.2] 退化守门拦截原样照抄漏翻',
+    detectTranslationDegeneration('こんにちは世界です', 'こんにちは世界です', 'zh-CN') !== null);
+  check('[v0.6.2] 退化守门拦截复读子串',
+    detectTranslationDegeneration('すごいですね', '真的吗真的吗真的吗真的吗', 'zh-CN') !== null);
+  check('[v0.6.2] 退化守门拦截超长膨胀输出',
+    detectTranslationDegeneration('hello world', '这一段完全失控的扩写文本'.repeat(15), 'zh-CN') !== null);
+  check('[v0.6.2] 退化守门放行正常中文、笑声与 music 短专名',
+    detectTranslationDegeneration('おはようございます', '早上好', 'zh-CN') === null &&
+    detectTranslationDegeneration('わろた', '哈哈哈哈哈哈', 'zh-CN') === null &&
+    detectTranslationDegeneration('ライブステージへ', 'ライブステージへ', 'zh-CN', 'music') === null);
+
+  // 7.4 退化降温重译（temperature === 0.15）与坏缓存隔离
+  const origFetch = globalThis.fetch;
+  try {
+    const reqTemps = [];
+    let callIdx = 0;
+    globalThis.fetch = async (_url, init) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      reqTemps.push(body.temperature);
+      callIdx++;
+      const translation = callIdx === 1 ? 'これはテストの文章です' : '这是一句测试文本';
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: JSON.stringify([{ id: 0, translation }]) } }] }),
+        text: async () => ''
+      };
+    };
+    const repaired = await translateSentenceBatchDetailed(
+      ['これはテストの文章です_UNIQUE_REPAIR'],
+      'zh-CN',
+      { ...DEFAULT_SETTINGS, service: 'openai', providerId: 'openai', apiKey: 'sk-degen-1', modelName: 'gpt-test' },
+      { bypassCache: true, noFallback: true }
+    );
+    check('[v0.6.2] 首轮假名退化自动触发单句降温重试（temperature === 0.15）并修复',
+      repaired.translations[0] === '这是一句测试文本' && reqTemps.length === 2 && reqTemps[1] === 0.15,
+      JSON.stringify({ translations: repaired.translations, reqTemps }));
+
+    // 若重试仍持续退化：返回非空兜底译文，且绝不写入缓存（再请求仍会触发 fetch）
+    let alwaysDegenCalls = 0;
+    globalThis.fetch = async () => {
+      alwaysDegenCalls++;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '[{"id":0,"translation":"あいうえおかきくけこ"}]' } }] }),
+        text: async () => ''
+      };
+    };
+    const degenSettings = { ...DEFAULT_SETTINGS, service: 'openai', providerId: 'openai', apiKey: 'sk-degen-2', modelName: 'gpt-test' };
+    const degenQuery = ['あいうえおかきくけこ_UNIQUE_UNCACHEABLE'];
+    const resDegen1 = await translateSentenceBatchDetailed(degenQuery, 'zh-CN', degenSettings, { noFallback: true });
+    const callsAfterFirst = alwaysDegenCalls;
+    const resDegen2 = await translateSentenceBatchDetailed(degenQuery, 'zh-CN', degenSettings, { noFallback: true });
+    check('[v0.6.2] 退化重试放弃后回填非空兜底且不污染缓存（二次调用仍请求）',
+      resDegen1.translations[0] === 'あいうえおかきくけこ' &&
+      resDegen2.translations[0] === 'あいうえおかきくけこ' &&
+      callsAfterFirst >= 2 &&
+      alwaysDegenCalls > callsAfterFirst,
+      JSON.stringify({ res1: resDegen1.translations, callsAfterFirst, alwaysDegenCalls }));
+
+    // 7.5 本机端点免 Key 直连
+    check('[v0.6.2] isLoopbackBaseUrl 识别本地回环并拒绝远端域名',
+      isLoopbackBaseUrl('http://127.0.0.1:11434/v1') &&
+      isLoopbackBaseUrl('http://localhost:8080/v1') &&
+      !isLoopbackBaseUrl('https://api.openai.com/v1'));
+
+    let capturedHeaders = null;
+    globalThis.fetch = async (_url, init) => {
+      capturedHeaders = init?.headers || {};
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '[{"id":0,"translation":"本地模型译文"}]' } }] }),
+        text: async () => ''
+      };
+    };
+    const localRes = await translateSentenceBatchDetailed(
+      ['Local model test line'],
+      'zh-CN',
+      {
+        ...DEFAULT_SETTINGS,
+        service: 'openai',
+        providerId: 'openai',
+        apiKey: '',
+        apiBaseUrl: 'http://127.0.0.1:11434/v1',
+        modelName: 'qwen2.5:7b'
+      },
+      { bypassCache: true, noFallback: true }
+    );
+    const hasAuthHeader = capturedHeaders && Object.keys(capturedHeaders).some((k) => k.toLowerCase() === 'authorization');
+    check('[v0.6.2] 本机回环端点空 Key 直连成功且省略 Authorization Header',
+      localRes.translations[0] === '本地模型译文' && !hasAuthHeader,
+      JSON.stringify({ localRes: localRes.translations, capturedHeaders }));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 7.6 场景静音切批与动态滚动上下文
+  const sceneSentences = Array.from({ length: 12 }, (_, i) => ({
+    id: i,
+    // 第 7 句（第 8 条）结束于 7*2000+1500=15500，第 8 句（第 9 条）开始于 20500 → 静音间隔 5000ms >= 4000ms
+    start: i < 8 ? i * 2000 : i * 2000 + 4500,
+    end: (i < 8 ? i * 2000 : i * 2000 + 4500) + 1500,
+    text: `Scene line ${i}`,
+    status: 'idle',
+    translation: undefined,
+    isAi: false
+  }));
+  const gapBatches = buildResumeBatches(sceneSentences, { batchSize: 12, contextWindow: 2, sceneGapMs: 4000 });
+  check('[v0.6.2] buildResumeBatches(sceneGapMs: 4000) 在长静音边界提前收批',
+    gapBatches.length === 2 && gapBatches[0].indices.length === 8 && gapBatches[1].indices.length === 4,
+    JSON.stringify(gapBatches.map((b) => b.indices.length)));
+
+  // 写入第 6、7 句最新译文，测试动态追溯（小间隔可读最新译文，>=8000ms 停止追溯）
+  sceneSentences[6].translation = '第六句新译';
+  sceneSentences[7].translation = '第七句新译';
+  const liveCtx = collectBatchContextBefore(sceneSentences, 8, 2, 8000);
+  check('[v0.6.2] collectBatchContextBefore 实时读取刚写入的新译文',
+    liveCtx.length === 2 && liveCtx[0].translation === '第六句新译' && liveCtx[1].translation === '第七句新译',
+    JSON.stringify(liveCtx));
+
+  sceneSentences[8].start = sceneSentences[7].end + 8500;
+  const cutCtx = collectBatchContextBefore(sceneSentences, 8, 2, 8000);
+  check('[v0.6.2] collectBatchContextBefore 在 >=8000ms 大换场静音处停止向前追溯',
+    cutCtx.length === 0,
+    JSON.stringify(cutCtx));
 }
 
 console.log(`\n汇总: ${passed} 通过, ${failed} 失败`);

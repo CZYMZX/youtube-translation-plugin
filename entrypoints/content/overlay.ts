@@ -3,10 +3,10 @@
  * YouTube 智能字幕断句翻译器 - 播放器覆盖层与交互核心 (SubtitleOverlay)
  * 当前版本: v0.5.1 (VSR 红线约束下的浮层实现)
  *
- * 【v0.1.0 架构与设计规范统一守则（跨会话协作必读）】：
- * 1. 纯净黑白毛玻璃视觉体系：除字幕框和译文颜色允许用户自由调色外，所有控制面板、
- *    快捷面板（QuickPanel）、剧本抽屉（Drawer）以及弹窗均严格保持黑白深邃毛玻璃风格，
- *    严禁在后续迭代中引入彩色渐变底色或高饱和度色块。
+ * 【架构与设计规范统一守则】：
+ * 1. YouTube 原生播放器深灰扁平视觉体系（全仓零毛玻璃）：除字幕框和译文颜色允许用户自由调色外，
+ *    所有控制面板、快捷面板（QuickPanel）以及剧本抽屉（Drawer）均采用 YouTube 原生深灰扁平风格
+ *    （rgba(28, 28, 28, 0.9) + 极轻边界），严禁引入毛玻璃、渐变底色、巨型黑影或高饱和度色块。
  * 2. 矢量图标规范：所有图标必须统一从 ByteDance IconPark 官方矢量库选用（纯净 SVG 48x48
  *    线性描边），严禁随意插入系统原生彩色 Emoji（如 ⏱️、⚙️、📖 等）。
  * 3. 剧本抽屉联动机制：
@@ -1917,11 +1917,10 @@ export class SubtitleOverlay {
     this.containerEl.style.top = ''; // 清除原有的 top 绝对像素/百分比
     this.containerEl.style.bottom = `${finalBottomPx}px`;
     this.containerEl.style.padding = `${Math.round(8 * scale)}px ${Math.round(18 * scale)}px`;
-    this.containerEl.style.borderRadius = `${Math.round(12 * scale)}px`;
+    this.containerEl.style.borderRadius = `${Math.round(8 * scale)}px`;
     this.containerEl.style.backgroundColor = hexToRgba(bgColor, bgOpacity);
-    /* 无底色时同步摘掉卡片的柔和外扩阴影：那条 box-shadow 原本是给半透明底色「收边」的，
-       底色一旦透明，它就变成一圈悬空的黑色雾影（用户说的「字幕模糊效果」）。
-       用 box-shadow 而不是 filter —— 后者会把视频拉进合成层，影响 N 卡 VSR。 */
+    /* 无底色时保持透明可读性：底色透明或 0% 不透明度时仅用三层 text-shadow 兜底，
+       不动任何滤镜属性，避免把视频拉进合成层影响 N 卡 VSR。 */
     this.containerEl.classList.toggle(
       'bg-transparent',
       (bgColor || '').toLowerCase() === '#00000000' ||
@@ -2226,7 +2225,7 @@ export class SubtitleOverlay {
         /* v0.5.3：三项只读指示行（目标语言 · 场景名 · 句数）。原来这里分「目标语言」
            折叠块 + 「翻译场景」折叠块两处展示，现已合并成这一行。 */
         renderQpStatus(ICON_CHECK, `已就绪（${this.getStatusLineText(this.allSentences.length)}）`);
-        statusEl.style.color = '#ffffff';
+        statusEl.style.color = '#f1f1f1';
         statusEl.style.cursor = 'default';
         statusEl.title = '';
       } else if (this.isTrackEmpty) {
@@ -2234,12 +2233,12 @@ export class SubtitleOverlay {
           text: ' [点击重试]',
           className: 'qp-retry-link'
         });
-        statusEl.style.color = '#e4e4e7';
+        statusEl.style.color = '#f1f1f1';
         statusEl.style.cursor = 'pointer';
         statusEl.title = '点击重新多通道扫描字幕';
       } else {
         renderQpStatus(ICON_HOURGLASS, '正在多通道检测字幕...');
-        statusEl.style.color = '#e4e4e7';
+        statusEl.style.color = '#aaaaaa';
         statusEl.style.cursor = 'default';
         statusEl.title = '';
       }
@@ -2999,14 +2998,14 @@ export class SubtitleOverlay {
                 </div>
               </div>
               <div class="qp-ai-tip">
-                <span style="display:inline-flex;width:12px;height:12px;align-items:center;color:#a1a1aa;">${ICON_LOCK}</span>
+                <span style="display:inline-flex;width:12px;height:12px;align-items:center;color:#888888;">${ICON_LOCK}</span>
                 <span>临时存储于本地 · 切换/关闭视频后自动销毁</span>
               </div>
             </div>
 
             <div class="qp-status-bar">
               <span id="qp-track-status">
-                <span class="qp-status-icon-wrap hourglass-flip-anim" style="color:#ffffff;">${ICON_HOURGLASS}</span>
+                <span class="qp-status-icon-wrap hourglass-flip-anim" style="color:#f1f1f1;">${ICON_HOURGLASS}</span>
                 <span>正在多通道检测字幕...</span>
               </span>
             </div>
@@ -3020,7 +3019,7 @@ export class SubtitleOverlay {
             <div class="qp-accordion-item" data-accordion="mode">
               <button type="button" class="qp-accordion-header" title="点击展开/收起排版设置">
                 <div class="qp-accordion-header-left">
-                  <span class="qp-accordion-icon" style="display:inline-flex;width:14px;height:14px;align-items:center;color:#d4d4d8;">${ICON_ALIGN}</span>
+                  <span class="qp-accordion-icon" style="display:inline-flex;width:14px;height:14px;align-items:center;color:#aaaaaa;">${ICON_ALIGN}</span>
                   <span class="qp-accordion-title">双语排版模式</span>
                 </div>
                 <div class="qp-accordion-header-right">
@@ -3045,7 +3044,7 @@ export class SubtitleOverlay {
             <div class="qp-accordion-item" data-accordion="offset">
               <button type="button" class="qp-accordion-header" title="点击展开/收起时间轴微调">
                 <div class="qp-accordion-header-left">
-                  <span class="qp-accordion-icon" style="display:inline-flex;width:14px;height:14px;align-items:center;color:#d4d4d8;">${ICON_TIME}</span>
+                  <span class="qp-accordion-icon" style="display:inline-flex;width:14px;height:14px;align-items:center;color:#aaaaaa;">${ICON_TIME}</span>
                   <span class="qp-accordion-title">时间轴同步微调</span>
                 </div>
                 <div class="qp-accordion-header-right">
@@ -3068,7 +3067,7 @@ export class SubtitleOverlay {
             <div class="qp-accordion-item" data-accordion="reasoning">
               <button type="button" class="qp-accordion-header" title="点击展开/收起推理深度">
                 <div class="qp-accordion-header-left">
-                  <span class="qp-accordion-icon" style="display:inline-flex;width:14px;height:14px;align-items:center;color:#d4d4d8;">${ICON_BRAIN}</span>
+                  <span class="qp-accordion-icon" style="display:inline-flex;width:14px;height:14px;align-items:center;color:#aaaaaa;">${ICON_BRAIN}</span>
                   <span class="qp-accordion-title">推理思考深度</span>
                 </div>
                 <div class="qp-accordion-header-right">
@@ -3093,7 +3092,7 @@ export class SubtitleOverlay {
             <!-- 二级子菜单导航入口卡片 (类似沉浸式翻译“字幕设置 >”) -->
             <button class="qp-nav-card" id="qp-btn-to-style" type="button" title="点击进入字幕外观、字体颜色与透明度设置">
               <div class="qp-nav-card-left">
-                <span class="qp-nav-card-icon" style="display:inline-flex;width:16px;height:16px;align-items:center;color:#ffffff;">${ICON_SETTING}</span>
+                <span class="qp-nav-card-icon" style="display:inline-flex;width:16px;height:16px;align-items:center;color:#f1f1f1;">${ICON_SETTING}</span>
                 <div class="qp-nav-card-text">
                   <span class="qp-nav-card-title">字幕外观与样式设置</span>
                   <span class="qp-nav-card-desc">颜色 · 字体大小 · 背景透明度</span>

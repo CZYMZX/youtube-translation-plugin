@@ -115,11 +115,30 @@ const JA_ALLOWED_SENTENCE_STARTERS = new Set([
  * 下一 token 以它们开头 ⇒ 上一组的切点落在词中或谓语未完成处（如「つけ」+「たんやけど」）。
  * 仅匹配平假名开头，片假名/汉字/拉丁开头不受影响（如「ガルガンダー」不误伤）。
  */
-const JA_CONTINUATION_PREFIXES = [
+const JA_MULTI_CONTINUATION_PREFIXES = [
   'たん', 'けど', 'けれど', 'ので', 'のに', 'たら', 'れば', 'ばっ', 'ても', 'でも',
-  'んで', 'でね', 'てね', 'てさ', 'でさ', 'ちゃって', 'ちゃう',
+  'んで', 'でね', 'てね', 'てさ', 'でさ', 'ちゃって', 'ちゃう'
+];
+const JA_SINGLE_CONTINUATION_PREFIXES = [
   'が', 'の', 'に', 'を', 'は', 'も', 'で', 'て', 'と', 'ば', 'し', 'っ', 'や', 'ね', 'な', 'わ', 'け'
 ];
+const JA_CONTINUATION_PREFIXES = [
+  ...JA_MULTI_CONTINUATION_PREFIXES,
+  ...JA_SINGLE_CONTINUATION_PREFIXES
+];
+
+/** 多字独立实词豁免（≥3 字平假名开头词，避免被 17 个单字假名前缀误判为接续形态） */
+const JA_INDEPENDENT_MULTI_CHAR_RE =
+  /^(たぶん|だめ|できる|どこ|どっち|どう|ちょっと|ありがとう|がんば|けっこう|つぎ|まだ|また|まで|もう|もし|もしかして|やっぱ|やばい|よく|わざと|わたし|わたしたち|しかし|とにかく|とりあえず|もちろん|なにか|なんでも|なんで|なぜ|なんか|なるほど|はやく|ほんと|とても|たとえば|たしかに|みんな|がっこう|にほん|わかる|わかん|ていうか|というか|ちなみに|それから|それでは|それなら|それで|だから|だけど|だって|そもそも|なるべく|べつに|ほとんど|まったく)/;
+
+/** 前后边界协同判断：前组末明确的句末敬语/终助词与下一 token 典型活用接续尾 */
+const JA_EXPLICIT_POLITE_OR_FINAL_ENDINGS = [
+  'ました', 'でした', 'です', 'ます', 'だよ', 'だね', 'よね', 'かな'
+];
+const JA_INFLECTION_TAIL_PREFIX_RE =
+  /^(?:てい|てる|てき|てく|てみ|てお|てあ|てし|ない|なかっ|られ|させ|まし|でし)/;
+
+type ContinuationMatchKind = 'none' | 'multi_or_short' | 'single_char_only';
 
 /**
  * v0.2.7 守卫 A：判断下一 token 是否以接续活用形态开头（切点劈词信号）。
@@ -130,41 +149,63 @@ const JA_CONTINUATION_PREFIXES = [
  * 不再用「≤2 字纯平假名」做结构性推断，只认 JA_CONTINUATION_PREFIXES 命中。
  * 代价：落在前缀表之外的两字接续形态（「る」「ませ」「ない」…）不再被拦，会劈词。
  */
-function startsWithJapaneseContinuation(text: string, strict = false): boolean {
+function classifyJapaneseContinuation(text: string, strict = false): ContinuationMatchKind {
   const clean = text.trim().replace(/^[。！？…、，,.!?]+/, '');
   if (!clean || !/^[ぁ-ゖー]/.test(clean)) {
-    return false;
+    return 'none';
   }
   if (JA_ALLOWED_SENTENCE_STARTERS.has(clean)) {
-    return false;
+    return 'none';
   }
   if (strict) {
     // 方案 B：跳过一切「≤2 字纯平假名」结构性推断与短词豁免，只做前缀表匹配
     for (const p of JA_CONTINUATION_PREFIXES) {
       if (clean.startsWith(p)) {
-        return true;
+        return 'multi_or_short';
       }
     }
-    return false;
+    return 'none';
   }
   // 短平假名 token 中可独立成话轮的词（单字 ASR 流常见）
   if (/^(えー?|んー?|はい|うん|ううん|おい|ほら|なに|まじ|それ|これ|あれ|どれ|ここ|そこ|どこ|だれ|だめ|まだ|また|まで|もう|もし|やば|やっば|やれ|たぶん|できる|がんば|つぎ|よく|こら)$/.test(clean)) {
-    return false;
+    return 'none';
   }
   if (/^[ぁ-ゖー]+$/.test(clean) && [...clean].length <= 2) {
     // ≤2 字纯平假名且不是任何已知话轮词 ⇒ 接续形态（「ん」「や」「けど」「て」等）
-    return true;
+    return 'multi_or_short';
   }
-  // 多字 token：豁免以活用尾开头的完整词
-  if (/^(たぶん|だめ|できる|どこ|どっち|どう|ちょっと|ありがとう|がんば|けっこう|つぎ|まだ|また|まで|もう|もし|やっぱ|よく|わざと)/.test(clean)) {
-    return false;
+  // 多字 token：豁免以活用尾开头的完整词及高频独立实词/副词/连词
+  if (JA_INDEPENDENT_MULTI_CHAR_RE.test(clean)) {
+    return 'none';
   }
-  for (const p of JA_CONTINUATION_PREFIXES) {
+  for (const p of JA_MULTI_CONTINUATION_PREFIXES) {
     if (clean.startsWith(p)) {
-      return true;
+      return 'multi_or_short';
     }
   }
-  return false;
+  for (const p of JA_SINGLE_CONTINUATION_PREFIXES) {
+    if (clean.startsWith(p)) {
+      return 'single_char_only';
+    }
+  }
+  return 'none';
+}
+
+function canReleaseSinglePrefixBoundary(
+  prevText: string,
+  nextText: string,
+  gap: number,
+  pauseThreshold: number
+): boolean {
+  if (gap < pauseThreshold) return false;
+  const prevClean = prevText.trim().replace(/[。！？…、，,.!?]+$/, '');
+  if (!JA_EXPLICIT_POLITE_OR_FINAL_ENDINGS.some((e) => prevClean.endsWith(e))) {
+    return false;
+  }
+  const nextClean = nextText.trim().replace(/^[。！？…、，,.!?]+/, '');
+  if ([...nextClean].length < 3) return false;
+  if (JA_INFLECTION_TAIL_PREFIX_RE.test(nextClean)) return false;
+  return true;
 }
 
 /**
@@ -927,12 +968,19 @@ export function segmentCaptionTokens(
     //    （单字粒度 ASR：…「つけ」「た」「ん」「やけど」逐字输出，切哪一刀都在词内），不切；
     // B. 悬空格助词防断——当前组以格助词（を/が/に…）结尾时，切开会产出 SOV 悬空宾语行，不切；
     //    但下一 token 是合法新句开头（じゃあ/はい/でも…）时除外——那是说话人另起话轮。
-    const nextIsContinuation =
-      profile.useJapaneseGrammar && startsWithJapaneseContinuation(nextToken.text, expStrictContinuationGuard);
+    const nextContKind = profile.useJapaneseGrammar
+      ? classifyJapaneseContinuation(nextToken.text, expStrictContinuationGuard)
+      : 'none';
+    const nextIsContinuation = nextContKind !== 'none';
     const prevEndsUnfinished =
       profile.useJapaneseGrammar && endsWithUnfinishedForm(token.text, expStrictContinuationGuard);
     const nextIsSentenceStart = profile.useJapaneseGrammar && JA_ALLOWED_SENTENCE_STARTERS.has(nextRaw);
-    const wordSplitGuard = nextIsContinuation || prevEndsUnfinished;
+    const boundaryReleased =
+      profile.useJapaneseGrammar &&
+      !expStrictContinuationGuard &&
+      nextContKind === 'single_char_only' &&
+      canReleaseSinglePrefixBoundary(token.text, nextToken.text, gap, pauseThreshold);
+    const wordSplitGuard = (nextIsContinuation || prevEndsUnfinished) && !boundaryReleased;
     const groupEndsHanging =
       profile.useJapaneseGrammar && endsWithBareCaseParticle(token.text) && !nextIsSentenceStart;
 

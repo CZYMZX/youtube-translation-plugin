@@ -270,6 +270,54 @@ export function planResume(
 }
 
 /**
+ * 动态收集指定句索引之前的上文参考（按时间正序），遇到 >= maxContextGapMs 的换场静音立即停止追溯。
+ * 在每批真正发请求前调用，可实时读取上一批刚落入 sentences[i].translation 的精翻译文。
+ */
+export function collectBatchContextBefore(
+  sentences: SubtitleSentence[] | null | undefined,
+  firstIndex: number,
+  contextWindow = AI_TRACK_CONTEXT_WINDOW,
+  maxContextGapMs = 8000
+): Array<{ text: string; translation: string }> {
+  const list = Array.isArray(sentences) ? sentences : [];
+  const win = Math.max(0, Math.floor(contextWindow));
+  if (win === 0 || !Number.isFinite(firstIndex)) return [];
+
+  const anchorIdx = Math.floor(firstIndex);
+  if (anchorIdx <= 0 || anchorIdx >= list.length) return [];
+
+  const gapLimit =
+    typeof maxContextGapMs === 'number' && Number.isFinite(maxContextGapMs) && maxContextGapMs > 0
+      ? maxContextGapMs
+      : 0;
+
+  const collected: Array<{ text: string; translation: string }> = [];
+  let later: SubtitleSentence | undefined = list[anchorIdx];
+
+  for (let i = anchorIdx - 1; i >= 0 && collected.length < win; i--) {
+    const cur = list[i];
+    if (!cur || !String(cur.text ?? '').trim()) continue;
+    if (
+      gapLimit > 0 &&
+      later &&
+      Number.isFinite(later.start) &&
+      Number.isFinite(cur.end) &&
+      later.start - cur.end >= gapLimit
+    ) {
+      break;
+    }
+    collected.push({
+      text: cur.text,
+      translation: typeof cur.translation === 'string' ? cur.translation : ''
+    });
+    later = cur;
+  }
+
+  collected.reverse();
+  return collected;
+}
+
+/**
  * 续翻批次规划（纯函数）—— 只挑「还没 AI 精翻过」的句子，按句序切批、附紧邻上文。
  *
  * 为什么「完成」以 `isAi` 为准、而不是「有没有译文」：页内机器翻译管线会先把
@@ -282,11 +330,17 @@ export function planResume(
  */
 export function buildResumeBatches(
   sentences: SubtitleSentence[] | null | undefined,
-  options?: { batchSize?: number; contextWindow?: number }
+  options?: { batchSize?: number; contextWindow?: number; sceneGapMs?: number }
 ): AiResumeBatch[] {
   const list = Array.isArray(sentences) ? sentences : [];
   const batchSize = Math.max(1, Math.floor(options?.batchSize ?? AI_TRACK_BATCH_SIZE));
   const contextWindow = Math.max(0, Math.floor(options?.contextWindow ?? AI_TRACK_CONTEXT_WINDOW));
+  const rawSceneGap = options?.sceneGapMs;
+  const sceneGapMs =
+    typeof rawSceneGap === 'number' && Number.isFinite(rawSceneGap) && rawSceneGap > 0
+      ? rawSceneGap
+      : 0;
+  const minSplitSize = Math.max(1, Math.ceil(batchSize / 2));
 
   const isAiDone = (s: SubtitleSentence): boolean =>
     s.isAi === true && typeof s.translation === 'string' && !!s.translation.trim();
@@ -300,26 +354,53 @@ export function buildResumeBatches(
   }
 
   const batches: AiResumeBatch[] = [];
-  for (let start = 0; start < pendingIdx.length; start += batchSize) {
-    const group = pendingIdx.slice(start, start + batchSize);
+  let start = 0;
+  while (start < pendingIdx.length) {
+    const group: number[] = [pendingIdx[start]];
+    let nextPos = start + 1;
+    while (nextPos < pendingIdx.length && group.length < batchSize) {
+      if (sceneGapMs > 0 && group.length >= minSplitSize) {
+        const curSentence = list[pendingIdx[nextPos - 1]];
+        const nextSentence = list[pendingIdx[nextPos]];
+        if (
+          curSentence &&
+          nextSentence &&
+          Number.isFinite(curSentence.end) &&
+          Number.isFinite(nextSentence.start) &&
+          nextSentence.start - curSentence.end >= sceneGapMs
+        ) {
+          break;
+        }
+      }
+      group.push(pendingIdx[nextPos]);
+      nextPos++;
+    }
+
     const first = group[0];
-    const contextBefore: Array<{ text: string; translation: string }> = [];
-    if (contextWindow > 0 && first > 0) {
-      const from = Math.max(0, first - contextWindow);
-      for (let i = from; i < first; i++) {
-        const s = list[i];
-        if (!s || !String(s.text ?? '').trim()) continue;
-        contextBefore.push({
-          text: s.text,
-          translation: typeof s.translation === 'string' ? s.translation : ''
-        });
+    let contextBefore: Array<{ text: string; translation: string }>;
+    if (sceneGapMs > 0) {
+      contextBefore = collectBatchContextBefore(list, first, contextWindow);
+    } else {
+      contextBefore = [];
+      if (contextWindow > 0 && first > 0) {
+        const from = Math.max(0, first - contextWindow);
+        for (let i = from; i < first; i++) {
+          const s = list[i];
+          if (!s || !String(s.text ?? '').trim()) continue;
+          contextBefore.push({
+            text: s.text,
+            translation: typeof s.translation === 'string' ? s.translation : ''
+          });
+        }
       }
     }
+
     batches.push({
       indices: group,
       texts: group.map((i) => list[i].text),
       contextBefore
     });
+    start = nextPos;
   }
   return batches;
 }

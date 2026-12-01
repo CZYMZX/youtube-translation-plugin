@@ -126,7 +126,7 @@ export interface RetryCallOptions {
   /** 首轮失败的句下标（相对 texts） */
   failedIdx: number[];
   /** 单次往返：返回该句译文；返回空串 / null 视为失败；抛出视为请求失败 */
-  requestSingle: (item: RetryItem) => Promise<string | null>;
+  requestSingle: (item: RetryItem, idx: number) => Promise<string | null>;
   maxRetries?: number;
   budgetMs?: number;
   /** 测试可注入空实现跳过退避等待 */
@@ -235,7 +235,7 @@ export async function retryFailedSentences(opts: RetryCallOptions): Promise<Retr
       }
       requests++;
       try {
-        const value = await opts.requestSingle(buildRetryItem(opts.texts, idx));
+        const value = await opts.requestSingle(buildRetryItem(opts.texts, idx), idx);
         const trimmed = typeof value === 'string' ? value.trim() : '';
         if (trimmed) {
           filled.set(idx, trimmed);
@@ -396,7 +396,8 @@ function commitBatch(
   texts: string[],
   targetLang: string,
   settings: ExtensionSettings,
-  bypassCache: boolean
+  bypassCache: boolean,
+  uncacheableUncachedSet?: ReadonlySet<number>
 ): Array<string | null> {
   const {
     reasoningEffort = 'low',
@@ -410,7 +411,7 @@ function commitBatch(
     const originalText = plan.uncachedTexts[i];
     const trans = freshTranslations[i] || null;
     plan.results[plan.uncachedIndices[i]] = trans;
-    if (trans && !bypassCache) {
+    if (trans && !bypassCache && !uncacheableUncachedSet?.has(i)) {
       setMemorySentenceCache(
         getCacheKey(targetLang, originalText, scenarioTag, reasoningEffort, service, modelName, glossaryTag),
         trans
@@ -433,6 +434,8 @@ export interface SliceResult {
   retryRequests: number;
   /** 失败句下标（相对输入 texts） */
   failedIdx: number[];
+  /** 仅用于展示兜底但未通过退化检测的下标（相对输入 texts），严禁写入内存/持久化缓存 */
+  uncacheableIdx?: number[];
 }
 
 /**
@@ -447,9 +450,18 @@ function finishSlice(
   targetLang: string,
   settings: ExtensionSettings,
   bypassCache: boolean,
-  retryRequests: number
+  retryRequests: number,
+  uncacheableUncachedSet?: ReadonlySet<number>
 ): SliceResult {
-  const merged = commitBatch(plan, fresh, texts, targetLang, settings, bypassCache);
+  const merged = commitBatch(
+    plan,
+    fresh,
+    texts,
+    targetLang,
+    settings,
+    bypassCache,
+    uncacheableUncachedSet
+  );
 
   const errorsGlobal: Array<string | null> = texts.map(() => null);
   for (let i = 0; i < plan.uncachedIndices.length; i++) {
@@ -461,7 +473,19 @@ function finishSlice(
     if (!value) failedIdx.push(i);
   });
 
-  return { translations: merged, errors: errorsGlobal, retryRequests, failedIdx };
+  const uncacheableIdx = uncacheableUncachedSet && uncacheableUncachedSet.size > 0
+    ? Array.from(uncacheableUncachedSet)
+        .map((uIdx) => plan.uncachedIndices[uIdx])
+        .filter((gIdx): gIdx is number => typeof gIdx === 'number')
+    : undefined;
+
+  return {
+    translations: merged,
+    errors: errorsGlobal,
+    retryRequests,
+    failedIdx,
+    ...(uncacheableIdx && uncacheableIdx.length > 0 ? { uncacheableIdx } : {})
+  };
 }
 
 /**
@@ -743,10 +767,88 @@ export interface LlmCallContext {
   extraInstruction?: string;
   /** 续翻时紧邻上文的原文+已有译文（只进 user 消息，不进 system prompt、不进缓存键） */
   contextBefore?: AiContextSentence[];
+  /** 退化重译时覆写采样温度（如 0.15），默认 0.3 */
+  temperatureOverride?: number;
 }
 
 /** 通道签名：返回解析后的原始条目；响应拿到但不是合法 JSON 数组 → null（= 句级失败） */
 export type LlmChannel = (items: RetryItem[], ctx: LlmCallContext) => Promise<RawItem[] | null>;
+
+const DEGEN_LAUGH_OR_PUNCT_RE = /^[哈呵嘿嘻呜啊哦嗯草wW…—\-~.!?！？、，。\s]+$/;
+const DEGEN_REPEAT_SUBSTR_RE = /(.{2,12}?)\1{3,}/g;
+const DEGEN_REPEAT_CHAR_RE = /(.)\1{7,}/g;
+const DEGEN_STRIP_SPACE_PUNCT_RE = /[\s\p{P}\p{S}]+/gu;
+const DEGEN_KANA_RE = /[ぁ-ゖァ-ヶー]/g;
+
+/**
+ * 译文退化守门员（纯函数）：检测复读失控、异常膨胀、原样漏翻与高比例残留假名。
+ * 仅在目标语言为中文且译文非空时检测；命中返回诊断原因，未命中返回 null。
+ */
+export function detectTranslationDegeneration(
+  sourceText: string,
+  translation: string,
+  targetLang: string,
+  scenario?: string
+): string | null {
+  if (typeof translation !== 'string' || !translation.trim()) return null;
+  if (!/zh|中文|汉语|漢語/i.test(targetLang || '')) return null;
+
+  const src = typeof sourceText === 'string' ? sourceText : '';
+  const srcEff = src.replace(DEGEN_STRIP_SPACE_PUNCT_RE, '');
+  const transEff = translation.replace(DEGEN_STRIP_SPACE_PUNCT_RE, '');
+
+  // A. 复读机 / 异常循环退化
+  DEGEN_REPEAT_SUBSTR_RE.lastIndex = 0;
+  let subMatch: RegExpExecArray | null;
+  while ((subMatch = DEGEN_REPEAT_SUBSTR_RE.exec(translation)) !== null) {
+    if (!DEGEN_LAUGH_OR_PUNCT_RE.test(subMatch[1])) {
+      return '疑似复读或失控退化';
+    }
+  }
+
+  DEGEN_REPEAT_CHAR_RE.lastIndex = 0;
+  let charMatch: RegExpExecArray | null;
+  while ((charMatch = DEGEN_REPEAT_CHAR_RE.exec(translation)) !== null) {
+    if (!DEGEN_LAUGH_OR_PUNCT_RE.test(charMatch[1])) {
+      return '疑似复读或失控退化';
+    }
+  }
+
+  if (srcEff.length >= 4 && transEff.length > srcEff.length * 6 && transEff.length > 120) {
+    return '疑似复读或失控退化';
+  }
+
+  // B. 高比例残留假名 / 原样漏翻
+  const hasKana = /[ぁ-ゖァ-ヶー]/.test(src);
+  if (hasKana && srcEff.length >= 6) {
+    if (scenario === 'music' && srcEff.length <= 14) {
+      return null;
+    }
+    if (transEff && transEff === srcEff) {
+      return '疑似未翻译（残留高比例日语假名）';
+    }
+    const kanaMatches = transEff.match(DEGEN_KANA_RE);
+    const kanaCount = kanaMatches ? kanaMatches.length : 0;
+    if (kanaCount >= 4 && transEff.length > 0 && kanaCount / transEff.length >= 0.45) {
+      return '疑似未翻译（残留高比例日语假名）';
+    }
+  }
+
+  return null;
+}
+
+/** 判断 URL 是否为本地回环 HTTP 调试地址（localhost / 127.0.0.1 / ::1 / [::1]） */
+export function isLoopbackBaseUrl(url: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
 
 /** 校验并规范化自定义 API 端点 URL（仅允许 https: 或显式本机调试 http://localhost / 127.0.0.1） */
 function validateApiBaseUrl(rawUrl: string): string {
@@ -756,11 +858,7 @@ function validateApiBaseUrl(rawUrl: string): string {
   } catch {
     throw new Error(`无效的 API 端点地址：${rawUrl}`);
   }
-  const host = parsed.hostname.toLowerCase();
-  const isLocalHttp =
-    parsed.protocol === 'http:' &&
-    (host === 'localhost' || host === '127.0.0.1' || host === '[::1]');
-  if (parsed.protocol !== 'https:' && !isLocalHttp) {
+  if (parsed.protocol !== 'https:' && !isLoopbackBaseUrl(rawUrl)) {
     throw new Error(`API 端点必须使用 HTTPS 协议（本地调试仅允许 localhost/127.0.0.1）：${rawUrl}`);
   }
   parsed.username = '';
@@ -888,11 +986,16 @@ function composeLlmSystemPrompt(ctx: LlmCallContext): string {
 async function callOpenAiRaw(items: RetryItem[], ctx: LlmCallContext): Promise<RawItem[] | null> {
   const { service, modelName, reasoningEffort = 'low' } = ctx.settings;
   const apiKey = ctx.settings.apiKey?.trim() || '';
-  if (!apiKey) {
+  const baseUrl = resolveOpenAiCompatibleBaseUrl(ctx.settings);
+  const hasExplicitLoopback =
+    Boolean(
+      ctx.settings.apiBaseUrl?.trim() ||
+        (ctx.settings.providerId && ctx.settings.providerBaseUrls?.[ctx.settings.providerId]?.trim())
+    ) && isLoopbackBaseUrl(baseUrl);
+  if (!apiKey && !hasExplicitLoopback) {
     throw new Error('未配置 API Key，请在插件设置中填入');
   }
 
-  const baseUrl = resolveOpenAiCompatibleBaseUrl(ctx.settings);
   const endpoint = baseUrl.endsWith('/chat/completions')
     ? baseUrl
     : `${baseUrl}/chat/completions`;
@@ -930,7 +1033,14 @@ async function callOpenAiRaw(items: RetryItem[], ctx: LlmCallContext): Promise<R
       requestBody.reasoning_effort = reasoningEffort;
     }
   } else {
-    requestBody.temperature = 0.3;
+    requestBody.temperature = typeof ctx.temperatureOverride === 'number' ? ctx.temperatureOverride : 0.3;
+  }
+
+  const openAiHeaders: Record<string, string> = {
+    'Content-Type': 'application/json'
+  };
+  if (apiKey) {
+    openAiHeaders.Authorization = `Bearer ${apiKey}`;
   }
 
   let response: Response;
@@ -940,10 +1050,7 @@ async function callOpenAiRaw(items: RetryItem[], ctx: LlmCallContext): Promise<R
         endpoint,
         {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`
-          },
+          headers: openAiHeaders,
           body: JSON.stringify(requestBody)
         },
         20000
@@ -1006,6 +1113,8 @@ export async function translateWithLlmChannel(
 
   const fresh: Array<string | null> = new Array(uncachedTexts.length).fill(null);
   const errors: Array<string | null> = new Array(uncachedTexts.length).fill(null);
+  const degeneratedFallbacks = new Map<number, string>();
+  const uncacheableUncachedSet = new Set<number>();
 
   // 首轮：一次请求送全部未命中句（与旧行为一致，不额外加请求）
   // 续翻场景把「上文参考」随首轮一起送；重试路径仍走自己的 context_before/after
@@ -1079,8 +1188,27 @@ export async function translateWithLlmChannel(
         );
       }
       for (let i = 0; i < uncachedTexts.length; i++) {
-        fresh[i] = slots[i];
-        if (!slots[i]) errors[i] = '返回条目缺失或译文为空';
+        const slotVal = slots[i];
+        if (!slotVal) {
+          fresh[i] = null;
+          errors[i] = '返回条目缺失或译文为空';
+          continue;
+        }
+        if (!options?.noSentenceRetry) {
+          const degReason = detectTranslationDegeneration(
+            uncachedTexts[i],
+            slotVal,
+            targetLang,
+            settings.scenario
+          );
+          if (degReason) {
+            degeneratedFallbacks.set(i, slotVal);
+            fresh[i] = null;
+            errors[i] = degReason;
+            continue;
+          }
+        }
+        fresh[i] = slotVal;
       }
     }
   }
@@ -1094,15 +1222,24 @@ export async function translateWithLlmChannel(
     const outcome = await retryFailedSentences({
       texts: uncachedTexts,
       failedIdx,
-      requestSingle: async (item) => {
+      requestSingle: async (item, idx) => {
+        const isDegenerated = degeneratedFallbacks.has(idx);
         const retryRaw = await channel([item], {
           targetLang,
           settings,
           // 术语只按待译句匹配：上下文句不产出，没必要为它注入术语
           translatable: [item.text],
-          extraInstruction: RETRY_CONTRACT
+          extraInstruction: isDegenerated
+            ? `${RETRY_CONTRACT}\n注意：上一次译文疑似漏翻或复读，请准确完整地译为自然目标语言，不要照抄日语假名或重复词句。`
+            : RETRY_CONTRACT,
+          ...(isDegenerated ? { temperatureOverride: 0.15 } : {})
         });
-        return parseRetrySingle(retryRaw);
+        const singleVal = parseRetrySingle(retryRaw);
+        if (!singleVal) return null;
+        if (detectTranslationDegeneration(item.text, singleVal, targetLang, settings.scenario)) {
+          return null;
+        }
+        return singleVal;
       },
       onTransportAbort: (reason) =>
         console.warn('[Translator] 单句重试遇到端点级故障，停止剩余重试:', reason)
@@ -1114,11 +1251,27 @@ export async function translateWithLlmChannel(
       errors[idx] = null;
     }
     for (const idx of outcome.gaveUp) {
-      errors[idx] = errors[idx] || '重试 2 次仍失败';
+      const fallbackText = degeneratedFallbacks.get(idx);
+      if (fallbackText) {
+        fresh[idx] = fallbackText;
+        uncacheableUncachedSet.add(idx);
+      } else {
+        errors[idx] = errors[idx] || '重试 2 次仍失败';
+      }
     }
   }
 
-  return finishSlice(plan, fresh, errors, texts, targetLang, settings, bypassCache, retryRequests);
+  return finishSlice(
+    plan,
+    fresh,
+    errors,
+    texts,
+    targetLang,
+    settings,
+    bypassCache,
+    retryRequests,
+    uncacheableUncachedSet
+  );
 }
 
 /**
@@ -1179,7 +1332,8 @@ ${JSON.stringify(payloadItems)}`;
           body: JSON.stringify({
             contents: [{ parts: [{ text: fullPrompt }] }],
             generationConfig: {
-              responseMimeType: 'application/json'
+              responseMimeType: 'application/json',
+              temperature: typeof ctx.temperatureOverride === 'number' ? ctx.temperatureOverride : 0.3
             }
           })
         },
@@ -1534,13 +1688,14 @@ export async function translateSentenceBatchDetailed(
     retryRequests: number,
     persistToDb = true
   ): TranslateBatchDetail => {
+    const uncacheableSet = slice.uncacheableIdx?.length ? new Set(slice.uncacheableIdx) : null;
     const toCacheEntries: Array<{ key: string; translation: string }> = [];
     for (let i = 0; i < uncachedTexts.length; i++) {
       const globalIdx = uncachedIndices[i];
       const trans = slice.translations[i];
       if (trans) {
         finalResults[globalIdx] = trans;
-        if (!bypassCache && persistToDb) {
+        if (!bypassCache && persistToDb && !uncacheableSet?.has(globalIdx)) {
           toCacheEntries.push({ key: cacheKeys[globalIdx], translation: trans });
         }
       } else {
@@ -1660,12 +1815,12 @@ export async function translateSentenceBatch(
 export async function fetchAvailableModels(settings: ExtensionSettings): Promise<ModelOption[]> {
   const { service } = settings;
   const apiKey = settings.apiKey?.trim() || '';
-  if (!apiKey && service !== 'google') {
-    throw new Error('未配置 API Key，请先在上方填入 Key');
-  }
 
   // 1. Google Gemini 官方 API（使用请求头传 Key，避免暴露于 URL query）
   if (service === 'gemini') {
+    if (!apiKey) {
+      throw new Error('未配置 API Key，请先在上方填入 Key');
+    }
     const url = 'https://generativelanguage.googleapis.com/v1beta/models';
     const res = await fetchWithTimeout(
       url,
@@ -1704,10 +1859,19 @@ export async function fetchAvailableModels(settings: ExtensionSettings): Promise
 
   // 2. OpenAI / DeepSeek / Claude / Qwen / Kimi / 智谱 / 自定义端点
   let baseUrl = resolveOpenAiCompatibleBaseUrl(settings);
+  const hasExplicitLoopback =
+    Boolean(
+      settings.apiBaseUrl?.trim() ||
+        (settings.providerId && settings.providerBaseUrls?.[settings.providerId]?.trim())
+    ) && isLoopbackBaseUrl(baseUrl);
+  if (!apiKey && service !== 'google' && !hasExplicitLoopback) {
+    throw new Error('未配置 API Key，请先在上方填入 Key');
+  }
 
   // 清洗 baseUrl，去除结尾的 /chat/completions 或斜杠
   baseUrl = baseUrl.replace(/\/chat\/completions\/?$/, '').replace(/\/+$/, '');
   const endpoint = baseUrl.endsWith('/models') ? baseUrl : `${baseUrl}/models`;
+  const authHeaders: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
 
   let res: Response;
   try {
@@ -1715,9 +1879,7 @@ export async function fetchAvailableModels(settings: ExtensionSettings): Promise
       endpoint,
       {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${apiKey}`
-        }
+        headers: authHeaders
       },
       8000
     );
@@ -1733,9 +1895,7 @@ export async function fetchAvailableModels(settings: ExtensionSettings): Promise
         retryUrl,
         {
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${apiKey}`
-          }
+          headers: authHeaders
         },
         8000
       );

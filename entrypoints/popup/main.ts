@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * YouTube 智能字幕断句翻译器 - 扩展弹出设置面板 (Popup Main Controller)
- * 当前版本: v0.6.2 (独立高级设置页)
+ * 当前版本: v0.6.3 (独立高级设置页)
  *
  * 【v0.1.0 架构与设计规范统一守则（跨会话协作必读）】：
  * 1. 翻译服务引擎参数折叠规范：当选择大模型服务（DeepSeek、OpenAI、Gemini）时，
@@ -1370,9 +1370,8 @@ function updatePreview() {
   } = currentSettings;
 
   previewBox.style.backgroundColor = hexToRgba(bgColor, bgOpacity);
-  /* 「透明」= 无底色 + 无毛玻璃。预览块自身带 backdrop-filter: blur(12px)（模拟磨砂观感），
-     透明时必须一并去掉，否则预览仍是糊的、与真实字幕观感不一致，用户会觉得「透明没生效」。
-     用类名切换而不是内联改，样式仍归 style.css 管。 */
+  /* 「透明」= 无底色（YouTube 原生深色扁平风格，全仓零毛玻璃）。
+     用类名切换保持与样式表联动，透明时移除多余边框/阴影，仅留清晰文字描边。 */
   previewBox.classList.toggle('is-bg-transparent', bgColor === '#00000000');
   if (previewAi) {
     previewAi.style.color = aiIconColor;

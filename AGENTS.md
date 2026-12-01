@@ -14,7 +14,7 @@
 | **主干分支** | `master`（功能特性如直播/ASR 演进在独立分支如 `feat/live-asr` 进行） |
 | **远端 `origin`** | `https://gitee.com/czymzx/youtube-translation-plugin.git`（Gitee） |
 | **远端 `github`** | `https://github.com/CZYMZX/youtube-translation-plugin.git`（GitHub） |
-| **当前版本基线** | `0.6.2`（tag `v0.6.2`，版本号严格遵循 `0.x.y`） |
+| **当前版本基线** | `0.6.3`（tag `v0.6.3`，版本号严格遵循 `0.x.y`） |
 
 ### 1.1 开工前双远端自检
 ```powershell

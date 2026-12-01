@@ -87,4 +87,66 @@ console.log(
     `filter（含 -webkit-filter）= ${filterDecls.length}`
 );
 console.log('✓ 浮层样式无 backdrop-filter / filter 合成风险，文字有阴影兜底');
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * v0.6.2 全仓零毛玻璃 + 非全屏 VSR/HDR 合成层净化红线
+ * ══════════════════════════════════════════════════════════════════════════ */
+const popupCss = fs.readFileSync(new URL('../entrypoints/popup/style.css', import.meta.url), 'utf8');
+const optionsCss = fs.readFileSync(new URL('../entrypoints/options/style.css', import.meta.url), 'utf8');
+
+const countBackdropDecls = (source) =>
+  [...source.matchAll(DECL_RE)]
+    .map((m) => m[1].toLowerCase())
+    .filter((name) => name.endsWith('backdrop-filter')).length;
+
+const popupBackdropCount = countBackdropDecls(popupCss);
+assert.equal(
+  popupBackdropCount,
+  0,
+  `entrypoints/popup/style.css 禁止使用 backdrop-filter / -webkit-backdrop-filter，实际声明数 = ${popupBackdropCount}`
+);
+
+const optionsBackdropCount = countBackdropDecls(optionsCss);
+assert.equal(
+  optionsBackdropCount,
+  0,
+  `entrypoints/options/style.css 禁止使用 backdrop-filter / -webkit-backdrop-filter，实际声明数 = ${optionsBackdropCount}`
+);
+
+const WILL_CHANGE_RE = /(?:^|[;{\s])will-change\s*:/gim;
+const willChangeDecls = [...css.matchAll(WILL_CHANGE_RE)];
+assert.equal(
+  willChangeDecls.length,
+  0,
+  `overlay-styles.ts 禁止使用 will-change（避免诱发 MPO 退出与合成层退化），实际声明数 = ${willChangeDecls.length}`
+);
+
+const quickPanelMatch = css.match(/\.quick-panel\s*\{[\s\S]*?\}/);
+assert.ok(quickPanelMatch, '缺少 .quick-panel 样式块');
+const quickPanelBlock = quickPanelMatch[0];
+assert.ok(
+  /background:\s*rgba\(28,\s*28,\s*28,\s*0\.9\)/.test(quickPanelBlock),
+  '.quick-panel 背景必须对齐 YouTube 原生 rgba(28, 28, 28, 0.9)'
+);
+assert.ok(
+  /border-radius:\s*12px/.test(quickPanelBlock),
+  '.quick-panel 圆角必须为 12px'
+);
+assert.ok(
+  !/scale\(/i.test(quickPanelBlock),
+  '.quick-panel 不得包含 scale() 形变动画'
+);
+
+const sliderMatch = css.match(/\.qp-views-slider\s*\{[\s\S]*?\}/);
+assert.ok(sliderMatch, '缺少 .qp-views-slider 样式块');
+const sliderRules = [...css.matchAll(/[^\n{}]*\.qp-views-slider[^\n{}]*\{[\s\S]*?\}/g)].map((m) => m[0]);
+assert.ok(
+  sliderRules.length > 0 && sliderRules.every((rule) => !/translateX\(\s*-50%\s*\)/i.test(rule) && !/width:\s*200%/i.test(rule)),
+  '.qp-views-slider 禁止使用 width: 200% 或 translateX(-50%) 宽幅横滑合成层'
+);
+
+console.log(
+  `  全仓计数：popup backdrop-filter = ${popupBackdropCount}，options backdrop-filter = ${optionsBackdropCount}，overlay will-change = ${willChangeDecls.length}`
+);
+console.log('✓ 全仓零毛玻璃与非全屏 VSR/HDR 合成层净化红线通过！');
 console.log('所有 VSR 兼容样式测试通过！');

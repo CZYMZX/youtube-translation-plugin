@@ -8,6 +8,21 @@
 
 ---
 
+## [0.6.3] - 2026-12-01 (全仓零毛玻璃 YouTube 原生 UI 重构与日译中轻量优化)
+
+### 界面与合成净化（VSR / HDR 非全屏修复）
+- **全仓零毛玻璃改造**：彻底移除 `overlay-styles.ts`、`entrypoints/popup/style.css` 与 `entrypoints/options/style.css` 中全部 14 处 `backdrop-filter` 及所有 `will-change` 声明，消除非全屏点击浮窗导致的 VSR 失活与 HDR 色调发灰/阴影叠加问题。
+- **YouTube 原生暗色视觉体系**：播放器内嵌浮窗、Popup 面板与 Options 设置页统一采用 YouTube 原生暗色菜单令牌（`rgba(28, 28, 28, 0.9)`、`#0f0f0f` / `#212121` / `#181818`、`12px`/`8px`/`6px`/`999px` 圆角及 `YouTube Noto` / `Roboto` 字体栈），去除厚重阴影、`inset` 高光、`scale()` 缩放与 `200%` 滑块平移动效。
+- **回归守卫加固**：升级 `test/test-vsr-styles.js`、`test/test-popup-ui.js` 与 `test/test-options-ui.js`，严格锁死三处样式文件零 `backdrop-filter` 与浮窗零 `will-change`。
+
+### 日译中轻量优化（零运行时依赖）
+- **日文断句边界细化（`utils/segmenter.ts`）**：扩展独立多字符句首豁免表并引入 `classifyJapaneseContinuation()` 与 `canReleaseSinglePrefixBoundary()`，减少长句误粘连与伪碎片切分。
+- **退化检测与本地无密钥支持（`utils/translator.ts`）**：新增 `detectTranslationDegeneration()`，触发异常重复/退化时自动使用 `temperatureOverride: 0.15` 单句重试并提供 `uncacheableIdx` 降级保护；新增 `isLoopbackBaseUrl()` 支持 `localhost` / `127.0.0.1` / `::1` 免 API Key 本地 OpenAI 兼容端点。
+- **场景边界分批与前序上下文（`utils/ai-track-cache.ts`、`entrypoints/content/index.ts`）**：全量翻译分批引入 `sceneGapMs: 4000` 场景断层切分，并通过 `collectBatchContextBefore()`（`maxContextGapMs = 8000`）注入跨批连贯前文提示。
+- **回归测试扩容**：`test/test-v061-fixes.js` 新增 20 项回归检查（共 78 项），全仓单元测试总计 1684 项打印通过（约 1772 项底层断言）。
+
+---
+
 ## [0.6.2] - 2026-11-30 (全仓体检修复、无障碍加固与工程治理收口)
 
 > 本版汇总 `v0.6.1` 发布后的两项热修（`3b9ec8b`、`1272877`）以及基于 Swarm 7+1 编队全仓体检的全部修复与规范收口；全量 16 个测试套件（1664 打印项）、VSR 零滤镜红线与 Edge/Chrome 零告警双端构建均已通过。

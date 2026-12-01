@@ -1,6 +1,6 @@
 {
   "name": "yt-sub-translator",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "YouTube 自动字幕智能断句与翻译 Edge / Chrome 插件",
   "type": "module",
   "scripts": {

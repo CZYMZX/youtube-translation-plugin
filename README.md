@@ -2,7 +2,7 @@
 
 Edge / Chrome 浏览器扩展（Manifest V3）。把 YouTube 自动生成字幕（ASR cue）重新组装成完整句子、补齐标点，再按句批量送翻，以双语浮层叠加在播放器上。
 
-当前版本 **0.6.2**，技术栈 WXT 0.21 + TypeScript 5.8，运行时无第三方依赖。
+当前版本 **0.6.3**，技术栈 WXT 0.21 + TypeScript 5.8，运行时无第三方依赖。
 
 ---
 
@@ -102,7 +102,7 @@ npm run doc:check -- --full
 2. **令牌一致性**：弹窗与设置页的 `:root` 逐项比对颜色、时长、缓动、圆角，防止改一边忘另一边。
 3. **存储与 IPC 隔离**：小设置进 `sync`，大体积自定义字体只进 `local` 且 IPC 广播必须通过 `stripCustomFonts()` 剥离；跨源 IndexedDB 读写由 Background 统一代理。
 4. **测试判定看退出码**：16 个测试文件全部使用抛错断言收口，任何一条失败都会让 `npm test` 返回非零退出码。
-5. **断言口径**：当前 `npm test` 为 **16 个测试文件**，汇总打印项 **1664**（`packs 123` · `glossary 68` · `segmenter 6` · `segmenter-lang 85` · `scenario 98` · `prompt-layers 67` · `retry 110` · `popup-ui 58` · `options-ui 554` · `ai-track 104` · `lyric-track 202` · `asr-timing 131` · `v061-fixes 58`），另有 `test-parser / test-settings / test-vsr-styles` 不打印汇总行的底层断言，合计约 **1752** 条（以当次 `npm test` 与 `npm run doc:check -- --full` 实测为准）。
+5. **断言口径**：当前 `npm test` 为 **16 个测试文件**，汇总打印项 **1684**（`packs 123` · `glossary 68` · `segmenter 6` · `segmenter-lang 85` · `scenario 98` · `prompt-layers 67` · `retry 110` · `popup-ui 58` · `options-ui 554` · `ai-track 104` · `lyric-track 202` · `asr-timing 131` · `v061-fixes 78`），另有 `test-parser / test-settings / test-vsr-styles` 不打印汇总行的底层断言，合计约 **1772** 条（以当次 `npm test` 与 `npm run doc:check -- --full` 实测为准）。
 
 ## 协作与双远端
 

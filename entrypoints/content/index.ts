@@ -19,6 +19,7 @@ import {
   AI_TRACK_CONTEXT_WINDOW,
   buildAiTrackRecord,
   buildResumeBatches,
+  collectBatchContextBefore,
   decideAiRunAction,
   planResume,
   type AiResumePlan,
@@ -46,7 +47,7 @@ export default defineContentScript({
   runAt: 'document_idle',
   main() {
     console.log(
-      '%c[YT-Sub-Translator v0.6.2]%c Content-script active (Immersive Translate Mode)',
+      '%c[YT-Sub-Translator v0.6.3]%c Content-script active (Immersive Translate Mode)',
       'background:#2563eb;color:#fff;font-weight:bold;padding:2px 6px;border-radius:3px',
       'color:#16a34a;font-weight:bold;margin-left:4px'
     );
@@ -2518,10 +2519,11 @@ export default defineContentScript({
         );
       }
 
-      // 只挑缺译文的句子，按句序切批，每批附「紧邻上文最多 2 句」
+      // 只挑缺译文的句子，按句序切批（静音 >=4s 自动提前收批，避免跨场混杂）
       const batches = buildResumeBatches(runSentences, {
         batchSize: AI_TRACK_BATCH_SIZE,
-        contextWindow: AI_TRACK_CONTEXT_WINDOW
+        contextWindow: AI_TRACK_CONTEXT_WINDOW,
+        sceneGapMs: 4000
       });
 
       for (const batch of batches) {
@@ -2532,6 +2534,14 @@ export default defineContentScript({
           .map((i) => runSentences[i])
           .filter((s) => s && !(s.isAi === true && typeof s.translation === 'string' && !!s.translation.trim()));
         if (needTrans.length === 0) continue;
+
+        // 实时收集最新上文译文（遇 >=8s 大换场静音即停止向前追溯）
+        batch.contextBefore = collectBatchContextBefore(
+          runSentences,
+          batch.indices[0],
+          AI_TRACK_CONTEXT_WINDOW,
+          8000
+        );
 
         for (const s of needTrans) s.status = 'translating';
         if (overlay) overlay.setSentences(runSentences);

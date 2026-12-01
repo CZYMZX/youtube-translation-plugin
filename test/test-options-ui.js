@@ -502,11 +502,11 @@ check('默认值只在 types 定义一份（页面不另存）', DEFAULT_SETTING
 /* ── 14. 需求二：原生下拉在深色下的可读性 ── */
 const rootBlock = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
 check('设置页 :root 声明 color-scheme: dark（原生 popup 跟随深色）', /color-scheme:\s*dark/.test(rootBlock));
-check('全仓 .ctl-select 的 option 配色有兜底', /\.ctl-select option[\s\S]{0,120}?background-color:\s*#14151a/.test(css)
+check('全仓 .ctl-select 的 option 配色有兜底', /\.ctl-select option[\s\S]{0,120}?background-color:\s*#212121/.test(css)
   && /\.ctl-select option[\s\S]{0,120}?color:\s*var\(--text-main\)/.test(css));
 check('行内编辑的分类下拉（select.gloss-input）一并覆盖', /select\.gloss-input option/.test(css));
-check('弹窗 .form-select 的 option 配色已在仓库内', /\.form-select option\s*\{[^}]*background:\s*#18181b/.test(popupCss)
-  && /\.form-select option\s*\{[^}]*color:\s*#ffffff/.test(popupCss));
+check('弹窗 .form-select 的 option 配色已在仓库内', /\.form-select option\s*\{[^}]*background:\s*#212121/.test(popupCss)
+  && /\.form-select option\s*\{[^}]*color:\s*(?:#ffffff|#f1f1f1|var\(--text-main\))/.test(popupCss));
 
 /* ══════════════════════════════════════════════════════════════════════════
  * 15. 需求一：独立「翻译场景」分区（提示词分层展示 + 可编辑）
@@ -652,7 +652,7 @@ const popupRootBlock = popupCss.slice(popupCss.indexOf(':root {'), popupCss.inde
 // 服务下拉现在有 8 个 option（厂牌名较长），原生下拉面板必须是深色底才读得清。
 check('两侧 :root 都声明 color-scheme: dark（弹窗已补回，不再依赖 option 兜底）',
   /color-scheme:\s*dark/.test(rootBlock) && /color-scheme:\s*dark/.test(popupRootBlock));
-check('弹窗既有的 .form-select option 兜底仍在', /\.form-select option\s*\{[^}]*background:\s*#18181b/.test(popupCss));
+check('弹窗既有的 .form-select option 兜底仍在', /\.form-select option\s*\{[^}]*background:\s*#212121/.test(popupCss));
 
 const baseKeyed = sanitizeSettings({
   ...DEFAULT_SETTINGS,

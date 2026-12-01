@@ -183,7 +183,7 @@ check('测试连接的显示名按厂牌名 + 当前模型，Google 仍是「Goo
 check('弹窗 :root 补上 color-scheme: dark（8 个 option 的深色可读性）',
   (() => {
     const popupRoot = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
-    return /color-scheme:\s*dark/.test(popupRoot) && /\.form-select option\s*\{[^}]*background:\s*#18181b/.test(css);
+    return /color-scheme:\s*dark/.test(popupRoot) && /\.form-select option\s*\{[^}]*background:\s*#212121/.test(css);
   })());
 
 check('选中厂牌图标只出现在显示区（option 里不放 SVG）',

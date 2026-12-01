@@ -82,7 +82,7 @@ async function fetchWithTimeout(
 
 export default defineBackground(() => {
   console.log(
-    '%c[YT-Sub-Translator v0.6.2]%c Background service worker active (Immersive Translate Mode)',
+    '%c[YT-Sub-Translator v0.6.3]%c Background service worker active (Immersive Translate Mode)',
     'background:#2563eb;color:#fff;font-weight:bold;padding:2px 6px;border-radius:3px',
     'color:#16a34a;font-weight:bold;margin-left:4px'
   );

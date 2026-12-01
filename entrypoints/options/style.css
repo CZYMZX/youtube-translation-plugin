@@ -1,7 +1,7 @@
 /**
- * 高级设置页样式（v0.4.0）
+ * 高级设置页样式（YouTube 原生深色扁平风格 · 全仓零毛玻璃）
  * ----------------------------------------------------------------------------
- * 结构参考：分栏式设置页 —— 顶栏固定 + 左侧 250px 分区导航 + 右侧行式设置项。
+ * 结构参考：分栏式设置页 —— 顶栏固定 + 左侧 218px 分区导航 + 右侧行式设置项。
  * 视觉沿用弹窗令牌（同一套 :root），由 test/test-options-ui.js 断言两边不漂移。
  * 动效沿用 motion-tokens：时长四级 / 缓动词典 / linear() 弹簧 / 只动 transform 与 opacity。
  */
@@ -11,36 +11,29 @@
      background-color 改不动它们，color-scheme 才是那个开关（见 .ctl-select option 注释） */
   color-scheme: dark;
 
-  /* ── 表面与边框 ── */
-  --bg-primary: #0a0b0d;
-  --bg-elevated: #121317;
-  --bg-secondary: rgba(255, 255, 255, 0.04);
-  --bg-card: rgba(255, 255, 255, 0.045);
-  --bg-card-hover: rgba(255, 255, 255, 0.075);
-  --border-glass: rgba(255, 255, 255, 0.09);
+  /* ── 表面与边框：100% 对齐 YouTube 官方深色扁平色板 ── */
+  --bg-primary: #0f0f0f;
+  --bg-elevated: #212121;
+  --bg-secondary: rgba(255, 255, 255, 0.06);
+  --bg-card: #181818;
+  --bg-card-hover: rgba(255, 255, 255, 0.1);
+  --border-glass: rgba(255, 255, 255, 0.1);
   --border-glass-bright: rgba(255, 255, 255, 0.2);
   --border-glass-glow: rgba(255, 255, 255, 0.3);
 
   /* ── 强调色与语义色 ── */
-  --accent: #ffffff;
-  --accent-rgb: 255, 255, 255;
-  --accent-hover: #f4f4f5;
+  --accent: #f1f1f1;
+  --accent-rgb: 241, 241, 241;
+  --accent-hover: #ffffff;
   --state-ok: #4ade80;
   --state-warn: #fbbf24;
   --state-error: #f87171;
 
-  /* ── 文字层级 ──
-   * 三级层次（对 #0a0b0d 的 WCAG 对比度，实测值见 docs/OPTIONS-0.4.0.md §12）：
-   *   --text-main  18.9:1（标题、正文强调）
-   *   --text-body  13.3:1（正文）
-   *   --text-muted  7.7:1（说明文字）
-   *   --text-dim   5.2:1（弱化辅注）
-   * 本轮把 --text-dim 从 #71717a（4.07:1，不达 AA）提到 #82828c（5.2:1）。
-   * --text-muted 未动：它与弹窗共享（令牌一致性测试守着），实测 7.7:1 本就达标。 */
-  --text-main: #fafafa;
-  --text-body: #d4d4d8;
-  --text-muted: #a1a1aa;
-  --text-dim: #82828c;
+  /* ── 文字层级（对 #0f0f0f 达 WCAG AA ≥4.5:1，四级逐级递减，弱化层与次要层差值 ≥1.5:1） ── */
+  --text-main: #f1f1f1;
+  --text-body: #d9d9d9;
+  --text-muted: #aaaaaa;
+  --text-dim: #888888;
 
   /* ── 圆角三档 ── */
   --radius-lg: 12px;
@@ -96,7 +89,7 @@ body {
 body {
   background: var(--bg-primary);
   color: var(--text-body);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif;
+  font-family: "YouTube Noto", "Roboto", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
   /* 基准字号 13 → 14（上一轮的可读性地板）→ 本轮改为流体：14px 起，随视口缓变到 16px。
      下限仍是 14px，窄窗口不会回退到 13px。实测值见 docs/OPTIONS-0.4.0.md §13.2。 */
   font-size: var(--font-base);
@@ -119,10 +112,8 @@ body {
   justify-content: space-between;
   gap: 16px;
   padding: 0 22px;
-  border-bottom: 1px solid var(--border-glass);
-  background: rgba(10, 11, 13, 0.86);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0f0f0f;
 }
 
 .brand {
@@ -492,7 +483,7 @@ body {
 /* ───────────────────────── 字幕字体（v0.5.6） ─────────────────────────
  * 只有这一块会出现「字体本身渲染自己名字」的卡片：.font-card-name 的
  * font-family 由 main.ts 按字体栈写内联，看不到效果就不算选字体。
- * 视觉沿用行内的黑白毛玻璃，不引入新色板。 */
+ * 视觉沿用行内的扁平深色样式，不引入新色板。 */
 .font-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
@@ -722,7 +713,7 @@ body {
    覆盖范围：设置页全部 .ctl-select + 表格行内编辑用的 select.gloss-input。 */
 .ctl-select option,
 select.gloss-input option {
-  background-color: #14151a;
+  background-color: #212121;
   color: var(--text-main);
 }
 
@@ -1292,9 +1283,8 @@ select.gloss-input option {
   padding: 0;
   border: 1px solid var(--border-glass-bright);
   border-radius: var(--radius-lg);
-  background: #101116;
+  background: #212121;
   color: var(--text-body);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
 }
 
 .modal::backdrop {
@@ -1360,14 +1350,14 @@ select.gloss-input option {
   justify-content: center;
   gap: 6px;
   min-height: 32px;
-  padding: 0 12px;
+  padding: 0 14px;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text-body);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.1);
   border: 1px solid var(--border-glass);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   cursor: pointer;
   white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease-out-expo),
@@ -1378,7 +1368,7 @@ select.gloss-input option {
 }
 
 .btn:hover {
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.2);
   border-color: var(--border-glass-bright);
   color: var(--text-main);
 }
@@ -1394,16 +1384,16 @@ select.gloss-input option {
 }
 
 .btn-primary {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: #0a0b0d;
+  background: #f1f1f1;
+  border-color: #f1f1f1;
+  color: #0f0f0f;
   font-weight: 600;
 }
 
 .btn-primary:hover {
-  background: #f2f2f3;
-  border-color: #f2f2f3;
-  color: #0a0b0d;
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0f0f0f;
 }
 
 .btn-quiet {
@@ -1481,8 +1471,8 @@ select.gloss-input option {
   position: absolute;
   inset: 0;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid var(--border-glass);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid transparent;
   transition: background-color var(--dur-fast) var(--ease-out-expo),
     border-color var(--dur-fast) var(--ease-out-expo);
 }
@@ -1494,19 +1484,18 @@ select.gloss-input option {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  background: #cccccc;
   transition: transform var(--dur-fast) var(--spring-snappy), background-color var(--dur-fast) var(--ease-out-expo);
 }
 
 .switch input:checked + .track {
-  background: #ffffff;
-  border-color: #ffffff;
+  background: rgba(255, 255, 255, 0.38);
+  border-color: transparent;
 }
 
 .switch input:checked + .track .knob {
   transform: translateX(18px);
-  background: #0f1013;
+  background: #ffffff;
 }
 
 .switch:active .knob {
@@ -1607,9 +1596,8 @@ select.gloss-input option {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #ffffff;
+  background: #f1f1f1;
   border: none;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
   transition: transform var(--dur-fast) var(--spring-snappy);
 }
 
@@ -2036,7 +2024,7 @@ select.gloss-input option {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
-  background: rgba(14, 15, 18, 0.96);
+  background: #181818;
   border-bottom: 1px solid var(--border-glass);
 }
 
@@ -2077,7 +2065,7 @@ select.gloss-input option {
 }
 
 .gloss-table td.cell-zh {
-  color: #bae6fd;
+  color: var(--text-main);
 }
 
 .gloss-table td.cell-cat {
@@ -2362,10 +2350,7 @@ tr.is-editing {
   border-radius: var(--radius-lg);
   border: 1px solid var(--border-glass);
   overflow: hidden;
-  background:
-    radial-gradient(120% 90% at 22% 18%, rgba(96, 165, 250, 0.16), transparent 62%),
-    radial-gradient(110% 80% at 82% 76%, rgba(244, 114, 182, 0.13), transparent 60%),
-    #0d0f14;
+  background: var(--bg-primary);
 }
 
 .preview-video {
@@ -2436,7 +2421,7 @@ tr.is-editing {
   padding: 9px 16px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-glass-bright);
-  background: rgba(20, 21, 26, 0.96);
+  background: #212121;
   color: var(--text-main);
   font-size: 13px;
   opacity: 0;

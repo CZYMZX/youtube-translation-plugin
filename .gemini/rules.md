@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > - **唯一真相源**：本 Git 仓库 `E:\Antigravity\youtube-translation-plugin`（不再依赖外部空壳目录或 WorkBuddy 外部文档）。
-> - **当前基线版本**：**0.6.2**（全仓体检修复、无障碍加固与工程治理收口），版本号遵循 `0.x.y` 递增，严禁回退为 `1.0.x`。
+> - **当前基线版本**：**0.6.3**（全仓零毛玻璃 YouTube 原生 UI 重构与日译中轻量优化），版本号遵循 `0.x.y` 递增，严禁回退为 `1.0.x`。
 > - **Swarm 协同入口**：多人/多代理协作分工与路由规则见 [docs/SWARM-ROUTING.md](file:///E:/Antigravity/youtube-translation-plugin/docs/SWARM-ROUTING.md) 与 [AGENTS.md](file:///E:/Antigravity/youtube-translation-plugin/AGENTS.md)。
 
 ---
@@ -16,12 +16,12 @@
    - 除非用户明确指示提交/发版，否则不自行 `git commit`、`git tag` 或 `git push`；推送时必须核对 `origin`（Gitee）与 `github`（GitHub）双远端一致性。
 3. **测试判绿看退出码**
    - 统一使用 `npx tsc --noEmit` 与 `npm test` 退出码（0 为通过）作为判据，严禁只用 `grep` 扫日志。
-   - 当前回归基线：**16 个测试文件 / 1664 打印项 / 约 1752 条断言**。
-4. **VSR 最高红线（视频浮层零滤镜）**
-   - `entrypoints/content/overlay-styles.ts` 中 **`filter` 与 `backdrop-filter`（含 `-webkit-` 前缀）的 CSS 声明数必须恒为 0**（注释里也不要出现相关属性名，防止扫描误报）。
-   - **原因**：在播放器视频上方叠加任何 CSS 滤镜或毛玻璃都会迫使 Chromium 将视频帧拉入页面合成层，导致 NVIDIA RTX Video Super Resolution（VSR）超分失效。
-   - 浮层文字与卡片需要阴影/可读性增强时，统一使用 `text-shadow`（如透明背景模式下的三层 `text-shadow`）或 `box-shadow`，禁止使用 `drop-shadow()`。
-   - **区间区分**：**视频浮层严禁毛玻璃**；扩展 **Popup 弹窗与 Options 设置页**不在视频层上，允许正常使用毛玻璃质感。
+   - 当前回归基线：**16 个测试文件 / 1684 打印项 / 约 1772 条断言**。
+4. **全仓零毛玻璃 & VSR/HDR 合成层净化红线**
+   - **全仓（视频浮层 `entrypoints/content/overlay-styles.ts` + `entrypoints/popup/style.css` + `entrypoints/options/style.css`）绝对零毛玻璃**：三端 `backdrop-filter` / `-webkit-backdrop-filter` 声明数恒为 **0**。
+   - **视频浮层零滤镜 & 零 `will-change`**：`entrypoints/content/overlay-styles.ts` 中 **`filter`（含 `-webkit-filter`）、`backdrop-filter`（含 `-webkit-`）、`drop-shadow()` 与 `will-change` 的 CSS 声明数必须恒为 0**（注释里也不要出现相关属性名，防止扫描误报）。
+   - **原因**：在播放器视频上方叠加滤镜、毛玻璃、`will-change`、巨型浓黑 `box-shadow` 或宽幅形变合成动画，会迫使 Chromium 在非全屏 + HDR MPO 模式下将视频拉入页面合成层，导致 NVIDIA RTX VSR 失效、HDR 发灰与阴影变重。
+   - 浮层禁止巨型浓黑 `box-shadow`（12–50px）与宽幅横滑/缩放形变动画（`.quick-panel` 无 `scale()`、`.qp-views-slider` 无 `translateX(-50%)`）；文字可读性兜底统一使用 `text-shadow`（如透明背景模式下的三层 `text-shadow`），严禁使用 `drop-shadow()`。
 5. **存储分工与 IPC 安全**
    - 轻量化设置项存 `chrome.storage.sync`（降级回 `local` 时按 `_updatedAt` 取较新值）。
    - 大体积自定义字体（`.ttf/.otf/.woff/.woff2`，单文件 ≤5MB、总计 ≤20MB、最多 24 条）**只进 `chrome.storage.local`**，不得写入 `sync`，且消息广播/IPC 必须通过 `stripCustomFonts()` 剥离。
@@ -34,7 +34,7 @@
 ## 二、核心设计与交互规范（v0.6.x 现行标准）
 
 ### 2.1 视觉与矢量图标体系
-- **黑白深邃面板体系**：除字幕框底色（含透明预设 `#00000000`）、译文字体颜色与逐词高亮色允许用户自定义外，Popup、QuickPanel、剧本抽屉与 Options 页面整体保持纯粹暗色磨砂与高对比度中性灰白排版。
+- **YouTube 原生深色风格统一**：除字幕框底色（含透明预设 `#00000000`）、译文字体颜色与逐词高亮色允许用户自定义外，视频浮层、Popup 与 Options 统一采用 YouTube 原生深色体系（`#0f0f0f` 页面背景、`#212121` 菜单/弹层背景、`rgba(28, 28, 28, 0.9)` 播放器浮窗底色）、`12px / 8px / 6px / 999px` 四级圆角、`YouTube Noto / Roboto` 字体栈及无发光 YouTube 胶囊开关，全局绝对零毛玻璃。
 - **统一矢量图标**：所有 UI 图标必须使用 `utils/icons.ts`（IconPark 单色 SVG，`viewBox="0 0 48 48"`，`stroke="currentColor"`）或 `utils/provider-icons.ts`，**严禁在 DOM 或按钮中插入系统原生彩色 Emoji**。
 
 ### 2.2 扩展弹窗（Popup）与独立设置页（Options）
@@ -62,7 +62,7 @@
 # 1. 类型检查（必须 0 错误）
 npx tsc --noEmit
 
-# 2. 全量单测（必须 EXIT=0，实测 16 个测试文件 / 1639 打印项）
+# 2. 全量单测（必须 EXIT=0，实测 16 个测试文件 / 1664 打印项）
 npm test
 
 # 3. VSR 红线单独校验

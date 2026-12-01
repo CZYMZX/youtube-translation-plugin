@@ -2,15 +2,16 @@
  * 字幕浮层样式表（从 overlay.ts 外置，降低单文件复杂度）
  * 注意：仅存放 CSS，不含任何运行时逻辑。
  *
- * ⚠️ VSR 兼容红线：本文件禁止使用任何背景模糊或滤镜类 CSS 属性。
- * 页面中任意元素带此类背景模糊/滤镜属性都会强制 Chromium 将视频与页面内容合成，
- * 导致 NVIDIA RTX Video Super Resolution 无法走视频叠加层而失效（窗口化必现）。
- * 如需“毛玻璃”观感，请用高不透明度 rgba 背景 + 边框/阴影模拟。
+ * ⚠️ VSR / HDR / MPO 兼容红线：
+ * 1. 严禁使用任何背景模糊或滤镜类 CSS 属性，以及 will-change、大面积 box-shadow、scale 弹层形变与宽幅横滑；
+ *    上述特性会强制 Chromium 退出硬件叠加层，导致 NVIDIA RTX VSR 失效、HDR 发灰与阴影发重。
+ * 2. 统一采用 YouTube 原生播放器菜单深灰扁平视觉（rgba(28, 28, 28, 0.9) 平涂 + 极轻边界），
+ *    字幕文字可读性仅使用 text-shadow 兜底。
  */
 export const OVERLAY_STYLES = String.raw`
 :host {
           all: initial;
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+          font-family: "YouTube Noto", "Roboto", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
           user-select: text;
           --ease-elastic: cubic-bezier(0.34, 0.96, 0.6, 0.99);
           /* 浮层短过渡时长令牌（v0.5.2）：新增规则用它，不散落硬编码时长 */
@@ -33,36 +34,34 @@ export const OVERLAY_STYLES = String.raw`
           box-sizing: border-box;
         }
 
-        /* 状态提示药丸 (Neon Glass Pill) */
+        /* 状态提示药丸 (YouTube 原生深灰扁平胶囊) */
         .status-indicator {
           position: absolute;
           top: 16px;
           right: 20px;
-          background: rgba(18, 18, 20, 0.88);
-          color: #ffffff;
-          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: rgba(28, 28, 28, 0.9);
+          color: #f1f1f1;
+          border: 1px solid rgba(255, 255, 255, 0.08);
           padding: 6px 14px;
           border-radius: 999px;
           font-size: 11.5px;
           font-weight: 500;
           opacity: 0;
           pointer-events: none;
-          transform: translateY(-4px) scale(0.96);
-          transition: opacity 0.25s ease, transform 0.3s var(--ease-elastic);
+          transition: opacity 0.18s ease;
           z-index: 90;
-          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+          box-shadow: none;
         }
 
         .status-indicator.visible {
           opacity: 1;
-          transform: translateY(0) scale(1);
         }
 
-        /* 字幕卡片主体 (Uiverse ugly-lion-23 风格毛玻璃) */
+        /* 字幕卡片主体 (无边框、无浓黑阴影、无弹层缩放) */
         .subtitle-box {
           position: absolute;
           left: 50%;
-          transform: translateX(-50%) translateY(4px) scale(0.98);
+          transform: translateX(-50%);
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -70,28 +69,24 @@ export const OVERLAY_STYLES = String.raw`
           max-width: 84%;
           min-width: 240px;
           padding: 10px 22px;
-          border-radius: 14px;
-          color: #ffffff;
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          border-top: 1px solid rgba(255, 255, 255, 0.3);
-          box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-          transition: background-color 0.15s ease, opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1), bottom 0.28s cubic-bezier(0.16, 1, 0.3, 1), transform 0.3s var(--ease-elastic);
-          pointer-events: auto;
+          border-radius: 8px;
+          color: #f1f1f1;
+          border: none;
+          box-shadow: none;
+          transition: background-color 0.15s ease, opacity 0.18s ease, bottom 0.22s ease;
           opacity: 0;
           pointer-events: none;
         }
 
         .subtitle-box.active {
           opacity: 1;
-          transform: translateX(-50%) translateY(0) scale(1);
+          transform: translateX(-50%);
           pointer-events: auto;
         }
 
-        /* 透明背景（bgColor = #00000000）：摘掉卡片的柔和外扩阴影与描边。
-         * 那条 box-shadow（0 16px 38px rgba(0,0,0,.55)）是给半透明底色「收边」用的，
-         * 底色透明后它只剩一圈悬空的黑色雾影 —— 即用户要去的「字幕模糊」。
+        /* 透明背景（bgColor = #00000000 或 bgOpacity = 0）：保持无框无阴影，
          * 文字自身的 text-shadow 保留（亮画面上的可读性靠它）。
-         * 只用 box-shadow / border，不动任何滤镜属性，避免把视频拉进合成层影响 VSR。 */
+         * 只用 text-shadow，不动任何滤镜属性，避免把视频拉进合成层影响 VSR。 */
         .subtitle-box.bg-transparent {
           box-shadow: none;
           border-color: transparent;
@@ -119,21 +114,20 @@ export const OVERLAY_STYLES = String.raw`
         .subtitle-box.hover-active .controls-bar,
         .controls-bar:hover {
           opacity: 1;
-          transform: translateX(-50%) translateY(0) scale(1);
+          transform: translateX(-50%);
           pointer-events: auto;
           transition-delay: 0s;
         }
 
-        /* 悬浮工具坞 (Apple Glass Dock 风格) */
+        /* 悬浮工具坞 (YouTube 原生深灰扁平胶囊) */
         .controls-bar {
           position: absolute;
           bottom: 100%;
           left: 50%;
-          transform: translateX(-50%) translateY(4px) scale(0.96);
+          transform: translateX(-50%);
           margin-bottom: 6px;
-          background: rgba(18, 18, 20, 0.85);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          border-top: 1px solid rgba(255, 255, 255, 0.25);
+          background: rgba(28, 28, 28, 0.9);
+          border: 1px solid rgba(255, 255, 255, 0.08);
           border-radius: 999px;
           padding: 3px 6px;
           display: flex;
@@ -141,8 +135,8 @@ export const OVERLAY_STYLES = String.raw`
           gap: 4px;
           opacity: 0;
           pointer-events: none;
-          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-          transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+          box-shadow: none;
+          transition: opacity 0.16s ease;
           transition-delay: 0.18s;
           z-index: 20;
           white-space: nowrap;
@@ -169,7 +163,7 @@ export const OVERLAY_STYLES = String.raw`
         .ctrl-btn {
           background: transparent;
           border: none;
-          color: #a1a1aa;
+          color: #aaaaaa;
           font-size: 11px;
           padding: 4px 8px;
           border-radius: 999px;
@@ -177,12 +171,12 @@ export const OVERLAY_STYLES = String.raw`
           display: flex;
           align-items: center;
           gap: 4px;
-          transition: all 0.2s ease;
+          transition: background-color 0.15s ease, color 0.15s ease;
         }
 
         .ctrl-btn:hover {
-          color: #ffffff;
-          background: rgba(255, 255, 255, 0.12);
+          color: #f1f1f1;
+          background: rgba(255, 255, 255, 0.18);
         }
 
         .ctrl-btn.drag-handle {
@@ -368,43 +362,29 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         /* ==========================================================================
-           播放器内嵌快捷面板 (In-Player Quick Panel - 多级子视图滑动架构)
+           播放器内嵌快捷面板 (YouTube 原生播放器菜单风格 - 无形变与宽幅横滑)
            ========================================================================== */
         .quick-panel {
           position: absolute;
-          /* v0.5.5：恢复 bottom 贴底定位。
-             曾经写成「top: 68px 钉死顶边、向下生长」，那是相对**宿主容器**的固定距离：
-             全屏时宿主变成整屏，68px 就跑到画面上方，面板整体上移 + 下方大片空白；
-             非全屏时又不贴底（1700×1080 窗口、播放器高 662 时下方悬空 175px）。现在顶边让给内容，
-             底边钉在控制栏上沿 58px 处 —— 全屏 / 非全屏 / 剧场三种状态的下边距完全一致。
-             「展开时触发元素不动」不再靠钉顶边，而是靠高度固定（见 --qp-height）：
-             高度不变 ⇒ 底边不动 ⇒ 顶边自然不动。 */
           top: auto;
           bottom: var(--qp-bottom-gap);
           right: 18px;
           width: 320px;
-          /* 高度是「确定值」：要么 auto（按内容自适应），要么由 JS 按设置写 px。
-             不再每帧量内容高再回写 —— 那条路一旦量少 1px，视图就滚、底部按钮就被切。 */
           height: var(--qp-height);
           max-height: var(--qp-max-h);
           box-sizing: border-box;
-          background: rgba(18, 18, 22, 0.9);
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          border-top: 1px solid rgba(255, 255, 255, 0.28);
-          border-radius: 14px;
-          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+          background: rgba(28, 28, 28, 0.9);
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          border-radius: 12px;
+          box-shadow: none;
           padding: 0;
-          color: #ffffff;
+          color: #f1f1f1;
           display: flex;
           flex-direction: column;
           pointer-events: none;
           opacity: 0;
           visibility: hidden;
-          transform: translateY(12px) scale(0.96);
-          /* height 不进过渡：高度是配置值，不该自己「动画」到目标值 */
-          transition: opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1), transform 0.35s var(--ease-elastic), visibility 0.25s;
           z-index: 120;
-          /* 圆角裁切靠它；滚动条在 .qp-view 内部，面板本身不滚 */
           overflow: hidden;
           overscroll-behavior: contain;
           overscroll-behavior-y: contain;
@@ -444,27 +424,21 @@ export const OVERLAY_STYLES = String.raw`
           display: flex !important;
           opacity: 1 !important;
           visibility: visible !important;
-          transform: translateY(0) scale(1) !important;
           pointer-events: auto !important;
         }
 
-        /* 多级视图滑动视口与跑道 */
+        /* 视图容器（取消 200% 宽幅横滑合成层，保留类名，改用 display 切换） */
         .qp-views-slider {
           display: flex;
-          width: 200%;
+          width: 100%;
           height: 100%;
           min-height: 0;
           flex: 1 1 auto;
           align-items: stretch;
-          transition: transform 0.36s var(--ease-elastic);
-        }
-
-        .quick-panel.subview-style-open .qp-views-slider {
-          transform: translateX(-50%);
         }
 
         .qp-view {
-          width: 50%;
+          width: 100%;
           height: 100%;
           flex-shrink: 0;
           display: flex;
@@ -476,14 +450,8 @@ export const OVERLAY_STYLES = String.raw`
           overflow-x: hidden;
           scrollbar-gutter: stable;
           overscroll-behavior: contain;
-          transition: opacity 0.25s ease, visibility 0.25s;
         }
 
-        /* v0.5.5：视图是 column flex，子项默认 flex-shrink:1 —— 内容一超出面板高度，
-           子项会被**压扁**而不是让视图滚动：实测展开一个手风琴后状态行 30→28px、
-           两条分隔线 1→0px，于是被点的那一行 header 反而上移了 2px（用户看到的
-           「选项往上跳」的最后一截就是这么来的）。这里一律禁止压缩，
-           超出就老老实实交给 overflow-y:auto 滚。 */
         .qp-view > * {
           flex-shrink: 0;
         }
@@ -505,26 +473,24 @@ export const OVERLAY_STYLES = String.raw`
           background: rgba(255, 255, 255, 0.32);
         }
 
-        /* 视口状态驱动的彻底隔离：仅在 .quick-panel.open 打开时才允许响应交互 */
+        /* 视口状态驱动：仅在 .quick-panel.open 打开时显示对应单页，根除宽幅横滑合成层 */
         .quick-panel.open:not(.subview-style-open) .qp-view-main {
+          display: flex;
           opacity: 1;
           visibility: visible;
           pointer-events: auto;
         }
 
         .quick-panel.open:not(.subview-style-open) .qp-view-style {
-          opacity: 0;
-          visibility: hidden;
-          pointer-events: none;
+          display: none;
         }
 
         .quick-panel.open.subview-style-open .qp-view-main {
-          opacity: 0;
-          visibility: hidden;
-          pointer-events: none;
+          display: none;
         }
 
         .quick-panel.open.subview-style-open .qp-view-style {
+          display: flex;
           opacity: 1;
           visibility: visible;
           pointer-events: auto;
@@ -541,7 +507,7 @@ export const OVERLAY_STYLES = String.raw`
         .qp-title {
           font-size: 13.5px;
           font-weight: 600;
-          color: #ffffff;
+          color: #f1f1f1;
           display: flex;
           align-items: center;
           gap: 7px;
@@ -557,23 +523,23 @@ export const OVERLAY_STYLES = String.raw`
         .qp-close {
           background: transparent;
           border: none;
-          color: #a1a1aa;
+          color: #aaaaaa;
           cursor: pointer;
           padding: 2px;
-          border-radius: 4px;
-          transition: all 0.2s ease;
+          border-radius: 999px;
+          transition: background-color 0.15s ease, color 0.15s ease;
         }
 
         .qp-close:hover {
-          color: #ffffff;
-          background: rgba(255, 255, 255, 0.1);
+          color: #f1f1f1;
+          background: rgba(255, 255, 255, 0.18);
         }
 
-        /* 磨砂开关 Toggle */
+        /* YouTube 原生胶囊开关 (36x20, 无边框, 无发光阴影) */
         .qp-switch {
           position: relative;
           display: inline-block;
-          width: 38px;
+          width: 36px;
           height: 20px;
         }
 
@@ -587,42 +553,43 @@ export const OVERLAY_STYLES = String.raw`
           position: absolute;
           cursor: pointer;
           top: 0; left: 0; right: 0; bottom: 0;
-          background: rgba(255, 255, 255, 0.12);
-          border: 1px solid rgba(255, 255, 255, 0.18);
+          background: rgba(255, 255, 255, 0.14);
+          border: none;
           border-radius: 999px;
-          transition: 0.25s ease;
+          box-shadow: none;
+          transition: background-color 0.18s ease;
         }
 
         .qp-slider:before {
           position: absolute;
           content: "";
-          height: 14px;
-          width: 14px;
+          height: 16px;
+          width: 16px;
           left: 2px;
           bottom: 2px;
-          background: #ffffff;
+          background: #cccccc;
           border-radius: 50%;
-          transition: transform 0.3s var(--ease-elastic);
-          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+          box-shadow: none;
+          transition: transform 0.18s ease, background-color 0.18s ease;
         }
 
         .qp-switch input:checked + .qp-slider {
-          background: #ffffff;
-          border-color: #ffffff;
-          box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
+          background: rgba(255, 255, 255, 0.38);
+          border: none;
+          box-shadow: none;
         }
 
         .qp-switch input:checked + .qp-slider:before {
-          transform: translateX(18px);
-          background: #121214;
+          transform: translateX(16px);
+          background: #ffffff;
         }
 
         /* AI Banner */
         .qp-ai-banner {
           background: rgba(255, 255, 255, 0.04);
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          box-shadow: none;
+          border-radius: 8px;
           padding: 8px 10px;
           display: flex;
           flex-direction: column;
@@ -637,11 +604,11 @@ export const OVERLAY_STYLES = String.raw`
 
         .qp-ai-btn {
           flex: 1;
-          background: rgba(255, 255, 255, 0.08);
-          color: #ffffff;
-          border: 1px solid rgba(255, 255, 255, 0.18);
+          background: rgba(255, 255, 255, 0.1);
+          color: #f1f1f1;
+          border: none;
           padding: 7px 12px;
-          border-radius: 7px;
+          border-radius: 999px;
           font-size: 11.5px;
           font-weight: 500;
           cursor: pointer;
@@ -649,34 +616,31 @@ export const OVERLAY_STYLES = String.raw`
           align-items: center;
           justify-content: center;
           gap: 6px;
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-          transition: all 0.2s var(--ease-elastic);
+          box-shadow: none;
+          transition: background-color 0.15s ease;
         }
 
         .qp-ai-btn:hover {
-          background: rgba(255, 255, 255, 0.16);
-          border-color: rgba(255, 255, 255, 0.3);
-          transform: translateY(-1px);
+          background: rgba(255, 255, 255, 0.18);
         }
 
         .qp-ai-btn.done {
-          background: rgba(255, 255, 255, 0.18);
-          border-color: rgba(255, 255, 255, 0.35);
+          background: rgba(255, 255, 255, 0.16);
         }
 
         .qp-ai-clear-btn {
-          background: rgba(255, 255, 255, 0.08);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          color: #a1a1aa;
+          background: rgba(255, 255, 255, 0.1);
+          border: none;
+          color: #aaaaaa;
           padding: 6px;
-          border-radius: 7px;
+          border-radius: 999px;
           cursor: pointer;
-          transition: all 0.2s ease;
+          transition: background-color 0.15s ease, color 0.15s ease;
         }
 
         .qp-ai-clear-btn:hover {
-          background: rgba(255, 255, 255, 0.15);
-          color: #ffffff;
+          background: rgba(255, 255, 255, 0.18);
+          color: #f1f1f1;
         }
 
         .qp-ai-progress-wrap {
@@ -689,26 +653,26 @@ export const OVERLAY_STYLES = String.raw`
           display: flex;
           justify-content: space-between;
           font-size: 10.5px;
-          color: #a1a1aa;
+          color: #aaaaaa;
         }
 
         .qp-ai-progress-bar {
           height: 4px;
-          background: rgba(255, 255, 255, 0.1);
+          background: rgba(255, 255, 255, 0.12);
           border-radius: 999px;
           overflow: hidden;
         }
 
         .qp-ai-progress-fill {
           height: 100%;
-          background: #ffffff;
+          background: #f1f1f1;
           border-radius: 999px;
-          transition: width 0.25s var(--ease-elastic);
+          transition: width 0.2s ease;
         }
 
         .qp-ai-tip {
           font-size: 10px;
-          color: #71717a;
+          color: #888888;
           display: flex;
           align-items: center;
           gap: 4px;
@@ -739,7 +703,6 @@ export const OVERLAY_STYLES = String.raw`
           justify-content: center;
           animation: hourglassFlip 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
           transform-origin: center center;
-          will-change: transform;
         }
 
         .qp-status-bar {
@@ -747,7 +710,7 @@ export const OVERLAY_STYLES = String.raw`
           align-items: center;
           gap: 6px;
           font-size: 11px;
-          color: #e4e4e7;
+          color: #f1f1f1;
           background: rgba(255, 255, 255, 0.04);
           padding: 6px 10px;
           border-radius: 8px;
@@ -760,7 +723,7 @@ export const OVERLAY_STYLES = String.raw`
           align-items: center;
           gap: 6px;
           width: 100%;
-          color: #e4e4e7;
+          color: #f1f1f1;
           font-size: 11px;
           font-weight: 500;
           letter-spacing: 0.1px;
@@ -773,7 +736,7 @@ export const OVERLAY_STYLES = String.raw`
           width: 13px;
           height: 13px;
           flex-shrink: 0;
-          color: #ffffff;
+          color: #f1f1f1;
         }
 
         .qp-status-icon-wrap svg {
@@ -784,10 +747,10 @@ export const OVERLAY_STYLES = String.raw`
         .qp-retry-link {
           text-decoration: underline;
           text-underline-offset: 2px;
-          color: #ffffff;
+          color: #f1f1f1;
           opacity: 0.85;
           cursor: pointer;
-          transition: opacity 0.2s ease;
+          transition: opacity 0.15s ease;
           margin-left: 2px;
         }
 
@@ -802,27 +765,26 @@ export const OVERLAY_STYLES = String.raw`
           font-size: 10px;
           font-weight: 600;
           padding: 1px 5px;
-          border-radius: 4px;
+          border-radius: 6px;
           background: rgba(255, 255, 255, 0.1);
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          color: #ffffff;
+          border: none;
+          color: #f1f1f1;
           margin-right: 4px;
           line-height: 1.2;
         }
 
-        /* 折叠手风琴项 (向下平滑展开，固定项不位移) */
+        /* 折叠手风琴项 (YouTube 原生扁平菜单行) */
         .qp-accordion-item {
-          background: rgba(255, 255, 255, 0.035);
-          border: 1px solid rgba(255, 255, 255, 0.09);
+          background: transparent;
+          border: 1px solid rgba(255, 255, 255, 0.08);
           border-radius: 8px;
           overflow: hidden;
-          transition: border-color 0.25s var(--ease-elastic), background 0.25s var(--ease-elastic);
           flex-shrink: 0;
         }
 
         .qp-accordion-item.expanded {
-          background: rgba(255, 255, 255, 0.06);
-          border-color: rgba(255, 255, 255, 0.22);
+          background: rgba(255, 255, 255, 0.04);
+          border-color: rgba(255, 255, 255, 0.12);
         }
 
         .qp-accordion-header {
@@ -834,19 +796,21 @@ export const OVERLAY_STYLES = String.raw`
           align-items: center;
           justify-content: space-between;
           cursor: pointer;
-          color: #d4d4d8;
+          color: #f1f1f1;
           font-size: 11.5px;
           text-align: left;
+          transition: background-color 0.15s ease;
         }
 
         .qp-accordion-header:hover {
-          color: #ffffff;
+          background: rgba(255, 255, 255, 0.1);
+          color: #f1f1f1;
         }
 
         .qp-accordion-title {
           font-size: 11.5px;
           font-weight: 500;
-          color: #ffffff;
+          color: #f1f1f1;
         }
 
         .qp-accordion-header-left {
@@ -863,33 +827,30 @@ export const OVERLAY_STYLES = String.raw`
 
         .qp-accordion-badge {
           font-size: 10.5px;
-          color: #e4e4e7;
+          color: #aaaaaa;
           background: rgba(255, 255, 255, 0.08);
           padding: 1px 6px;
-          border-radius: 4px;
-          border: 1px solid rgba(255, 255, 255, 0.14);
+          border-radius: 6px;
+          border: none;
           font-family: inherit;
         }
 
         .qp-accordion-arrow {
           font-size: 11px;
-          color: #71717a;
-          transition: transform 0.28s var(--ease-elastic), color 0.2s ease;
+          color: #aaaaaa;
+          transition: transform 0.18s ease, color 0.15s ease;
           display: inline-block;
         }
 
         .qp-accordion-item.expanded .qp-accordion-arrow {
           transform: rotate(90deg);
-          color: #ffffff;
+          color: #f1f1f1;
         }
 
-        /* 手风琴向下平滑物理展开动效 (CSS Grid 0fr -> 1fr) */
+        /* 手风琴直接切换展开（去除 opacity/grid-template-rows 过渡，避免布局抖动） */
         .qp-accordion-body {
-          display: grid;
-          grid-template-rows: 0fr;
-          transition: grid-template-rows 0.3s var(--ease-elastic), opacity 0.25s ease, padding 0.3s var(--ease-elastic);
-          opacity: 0;
-          padding: 0 8px;
+          display: none;
+          padding: 0 8px 8px 8px;
         }
 
         .qp-accordion-body-inner {
@@ -897,23 +858,17 @@ export const OVERLAY_STYLES = String.raw`
           overflow: hidden;
         }
 
-        /* v0.5.3：目标语言下拉（.qp-select）与翻译场景卡片（.qp-scene-*）随
-           「删除两个折叠块」一并移除 —— 面板里只留一行只读指示，
-           改这两项请去扩展弹窗（那边有自己的控件与样式，不走本文件）。 */
-
         .qp-accordion-item.expanded .qp-accordion-body {
-          grid-template-rows: 1fr;
-          opacity: 1;
-          padding: 0 8px 8px 8px;
+          display: block;
         }
 
-        /* 平滑滑动选项切换器 (Smooth Option Switcher) */
+        /* 扁平分段切换器 (Smooth Option Switcher - 无 box-shadow 阴影) */
         .qp-smooth-switcher {
           position: relative;
           display: flex;
-          background: rgba(0, 0, 0, 0.45);
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          border-radius: 7px;
+          background: rgba(255, 255, 255, 0.06);
+          border: none;
+          border-radius: 6px;
           padding: 2px;
           user-select: none;
           overflow: hidden;
@@ -928,12 +883,12 @@ export const OVERLAY_STYLES = String.raw`
           left: 2px;
           width: calc((100% - 4px) / var(--count, 2));
           box-sizing: border-box;
-          background: rgba(255, 255, 255, 0.14);
-          border: 1px solid rgba(255, 255, 255, 0.28);
-          border-radius: 5px;
-          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+          background: rgba(255, 255, 255, 0.16);
+          border: none;
+          border-radius: 6px;
+          box-shadow: none;
           transform: translateX(calc(var(--active-index, 0) * 100%));
-          transition: transform 0.36s var(--ease-elastic);
+          transition: transform 0.2s ease;
           pointer-events: none;
           z-index: 1;
         }
@@ -946,7 +901,7 @@ export const OVERLAY_STYLES = String.raw`
           z-index: 2;
           background: transparent;
           border: none;
-          color: #a1a1aa;
+          color: #aaaaaa;
           padding: 5px 2px;
           font-size: 11px;
           font-weight: 500;
@@ -954,22 +909,21 @@ export const OVERLAY_STYLES = String.raw`
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          transition: color 0.2s ease;
+          transition: color 0.15s ease;
           white-space: nowrap;
           text-align: center;
         }
 
         .qp-smooth-switcher .switcher-item:hover {
-          color: #ffffff;
+          color: #f1f1f1;
         }
 
         .qp-smooth-switcher .switcher-item.active {
-          color: #ffffff;
+          color: #f1f1f1;
           font-weight: 600;
-          text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
         }
 
-        /* 时间轴微调按键 */
+        /* 时间轴微调胶囊按键 */
         .qp-btn-group {
           display: flex;
           gap: 6px;
@@ -977,50 +931,46 @@ export const OVERLAY_STYLES = String.raw`
 
         .qp-btn-item {
           flex: 1;
-          background: rgba(255, 255, 255, 0.06);
-          border: 1px solid rgba(255, 255, 255, 0.12);
-          color: #d4d4d8;
-          padding: 5px 2px;
-          border-radius: 6px;
+          background: rgba(255, 255, 255, 0.1);
+          border: none;
+          color: #f1f1f1;
+          padding: 5px 4px;
+          border-radius: 999px;
           font-size: 11px;
           cursor: pointer;
-          transition: all 0.2s ease;
+          transition: background-color 0.15s ease;
           text-align: center;
         }
 
         .qp-btn-item:hover {
-          background: rgba(255, 255, 255, 0.15);
-          border-color: rgba(255, 255, 255, 0.28);
-          color: #ffffff;
-          transform: translateY(-1px);
+          background: rgba(255, 255, 255, 0.18);
+          color: #f1f1f1;
         }
 
         .qp-divider {
           height: 1px;
-          background: rgba(255, 255, 255, 0.08);
+          background: rgba(255, 255, 255, 0.1);
           margin: 1px 0;
         }
 
-        /* 二级导航卡片 (沉浸式同款“字幕设置 >”) */
+        /* 二级导航卡片 (YouTube 原生菜单行) */
         .qp-nav-card {
           width: 100%;
-          background: rgba(255, 255, 255, 0.05);
-          border: 1px solid rgba(255, 255, 255, 0.12);
-          border-radius: 9px;
+          background: transparent;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          border-radius: 8px;
           padding: 8px 10px;
           display: flex;
           align-items: center;
           justify-content: space-between;
           cursor: pointer;
-          color: #ffffff;
-          transition: all 0.2s ease;
+          color: #f1f1f1;
+          transition: background-color 0.15s ease;
           text-align: left;
         }
 
         .qp-nav-card:hover {
           background: rgba(255, 255, 255, 0.1);
-          border-color: rgba(255, 255, 255, 0.25);
-          transform: translateY(-1px);
         }
 
         .qp-nav-card-left {
@@ -1038,24 +988,23 @@ export const OVERLAY_STYLES = String.raw`
         .qp-nav-card-title {
           font-size: 12px;
           font-weight: 500;
-          color: #ffffff;
+          color: #f1f1f1;
         }
 
         .qp-nav-card-desc {
           font-size: 10px;
-          color: #71717a;
+          color: #aaaaaa;
         }
 
         .qp-nav-card-arrow {
-          color: #a1a1aa;
+          color: #aaaaaa;
           display: inline-flex;
           align-items: center;
-          transition: transform 0.2s ease;
+          transition: color 0.15s ease;
         }
 
         .qp-nav-card:hover .qp-nav-card-arrow {
-          transform: translateX(2px);
-          color: #ffffff;
+          color: #f1f1f1;
         }
 
         /* 底部操作区 */
@@ -1066,25 +1015,23 @@ export const OVERLAY_STYLES = String.raw`
 
         .qp-action-btn {
           flex: 1;
-          background: rgba(255, 255, 255, 0.06);
-          border: 1px solid rgba(255, 255, 255, 0.12);
-          color: #d4d4d8;
-          padding: 6px 8px;
-          border-radius: 7px;
+          background: rgba(255, 255, 255, 0.1);
+          border: none;
+          color: #f1f1f1;
+          padding: 6px 10px;
+          border-radius: 999px;
           font-size: 11px;
           cursor: pointer;
           display: inline-flex;
           align-items: center;
           justify-content: center;
           gap: 5px;
-          transition: all 0.2s ease;
+          transition: background-color 0.15s ease;
         }
 
         .qp-action-btn:hover {
-          background: rgba(255, 255, 255, 0.15);
-          border-color: rgba(255, 255, 255, 0.25);
-          color: #ffffff;
-          transform: translateY(-1px);
+          background: rgba(255, 255, 255, 0.18);
+          color: #f1f1f1;
         }
 
         /* 二级子视图 (Sub-view) */
@@ -1103,29 +1050,28 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         .qp-back-btn {
-          background: rgba(255, 255, 255, 0.08);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          color: #ffffff;
+          background: rgba(255, 255, 255, 0.1);
+          border: none;
+          color: #f1f1f1;
           width: 22px;
           height: 22px;
-          border-radius: 5px;
+          border-radius: 999px;
           cursor: pointer;
           display: flex;
           align-items: center;
           justify-content: center;
           padding: 0;
-          transition: all 0.2s ease;
+          transition: background-color 0.15s ease;
         }
 
         .qp-back-btn:hover {
-          background: rgba(255, 255, 255, 0.16);
-          border-color: rgba(255, 255, 255, 0.28);
+          background: rgba(255, 255, 255, 0.18);
         }
 
         .qp-sub-title {
           font-size: 13px;
           font-weight: 600;
-          color: #ffffff;
+          color: #f1f1f1;
         }
 
         .qp-sub-body {
@@ -1136,7 +1082,7 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         .qp-section {
-          background: rgba(255, 255, 255, 0.035);
+          background: rgba(255, 255, 255, 0.04);
           border: 1px solid rgba(255, 255, 255, 0.08);
           border-radius: 8px;
           padding: 6px 8px;
@@ -1153,17 +1099,17 @@ export const OVERLAY_STYLES = String.raw`
 
         .qp-label {
           font-size: 11px;
-          color: #d4d4d8;
+          color: #f1f1f1;
           font-weight: 500;
         }
 
         .qp-val-badge {
           font-size: 10.5px;
-          color: #ffffff;
+          color: #f1f1f1;
           background: rgba(255, 255, 255, 0.1);
-          border: 1px solid rgba(255, 255, 255, 0.16);
+          border: none;
           padding: 1px 6px;
-          border-radius: 4px;
+          border-radius: 6px;
         }
 
         .qp-color-input {
@@ -1182,7 +1128,7 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         .qp-color-input::-webkit-color-swatch {
-          border: 1px solid rgba(255, 255, 255, 0.3);
+          border: 1px solid rgba(255, 255, 255, 0.25);
           border-radius: 50%;
         }
 
@@ -1197,19 +1143,17 @@ export const OVERLAY_STYLES = String.raw`
           height: 17px;
           border-radius: 50%;
           cursor: pointer;
-          border: 1px solid rgba(255, 255, 255, 0.25);
-          transition: transform 0.2s ease, border-color 0.2s ease;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          transition: border-color 0.15s ease;
         }
 
         .color-dot:hover {
-          transform: scale(1.18);
-          border-color: #ffffff;
+          border-color: #f1f1f1;
         }
 
         .color-dot.active {
-          transform: scale(1.2);
           border: 2px solid #ffffff;
-          box-shadow: 0 0 6px rgba(255, 255, 255, 0.5);
+          box-shadow: none;
         }
 
         .color-dot.checkerboard {
@@ -1228,7 +1172,7 @@ export const OVERLAY_STYLES = String.raw`
           width: 100%;
           height: 4px;
           border-radius: 999px;
-          background: rgba(255, 255, 255, 0.12);
+          background: rgba(255, 255, 255, 0.14);
           outline: none;
         }
 
@@ -1238,16 +1182,16 @@ export const OVERLAY_STYLES = String.raw`
           width: 14px;
           height: 14px;
           border-radius: 50%;
-          background: #ffffff;
+          background: #f1f1f1;
           cursor: pointer;
-          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
-          border: 2px solid #18181b;
+          box-shadow: none;
+          border: 2px solid #1c1c1c;
         }
 
         .qp-preview-micro-card {
           position: relative;
-          background: rgba(0, 0, 0, 0.5);
-          border: 1px solid rgba(255, 255, 255, 0.14);
+          background: rgba(0, 0, 0, 0.45);
+          border: 1px solid rgba(255, 255, 255, 0.08);
           border-radius: 8px;
           padding: 6px 14px 6px 10px;
           text-align: center;
@@ -1277,31 +1221,30 @@ export const OVERLAY_STYLES = String.raw`
 
         .qp-preview-micro-orig {
           font-size: 10px;
-          color: #cbd5e1;
+          color: #aaaaaa;
         }
 
         .qp-preview-micro-trans {
           font-size: 11px;
-          color: #ffffff;
+          color: #f1f1f1;
           font-weight: 500;
         }
 
-        /* 侧边剧本抽屉 */
+        /* 侧边剧本抽屉 (YouTube 原生深灰面板 - 无阴影与形变动画) */
         .transcript-drawer {
           position: absolute;
           top: 0;
           right: 0;
           width: 320px;
           height: 100%;
-          background: rgba(18, 18, 20, 0.92);
-          border-left: 1px solid rgba(255, 255, 255, 0.14);
-          box-shadow: -10px 0 35px rgba(0, 0, 0, 0.6);
-          color: #ffffff;
+          background: rgba(28, 28, 28, 0.9);
+          border-left: 1px solid rgba(255, 255, 255, 0.1);
+          border-radius: 12px 0 0 12px;
+          box-shadow: none;
+          color: #f1f1f1;
           display: flex;
           flex-direction: column;
           z-index: 130;
-          transform: translateX(100%);
-          transition: transform 0.35s var(--ease-elastic);
           pointer-events: none;
         }
 
@@ -1320,7 +1263,6 @@ export const OVERLAY_STYLES = String.raw`
         .transcript-drawer.open {
           display: flex !important;
           visibility: visible !important;
-          transform: translateX(0);
           pointer-events: auto;
         }
 
@@ -1335,7 +1277,7 @@ export const OVERLAY_STYLES = String.raw`
         .drawer-title {
           font-size: 13px;
           font-weight: 600;
-          color: #ffffff;
+          color: #f1f1f1;
         }
 
         .drawer-actions {
@@ -1345,40 +1287,39 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         .action-icon-btn {
-          background: rgba(255, 255, 255, 0.08);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          color: #ffffff;
+          background: rgba(255, 255, 255, 0.1);
+          border: none;
+          color: #f1f1f1;
           font-size: 10.5px;
-          padding: 3px 7px;
-          border-radius: 5px;
+          padding: 4px 9px;
+          border-radius: 999px;
           cursor: pointer;
-          transition: all 0.2s ease;
+          transition: background-color 0.15s ease;
         }
 
         .action-icon-btn:hover {
-          background: rgba(255, 255, 255, 0.16);
-          border-color: rgba(255, 255, 255, 0.28);
+          background: rgba(255, 255, 255, 0.18);
         }
 
         .drawer-search-box {
           padding: 8px 12px;
-          border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.1);
         }
 
         .drawer-search-input {
           width: 100%;
-          background: rgba(255, 255, 255, 0.05);
-          border: 1px solid rgba(255, 255, 255, 0.12);
+          background: rgba(255, 255, 255, 0.06);
+          border: 1px solid rgba(255, 255, 255, 0.1);
           border-radius: 6px;
           padding: 6px 9px;
-          color: #ffffff;
+          color: #f1f1f1;
           font-size: 11.5px;
           outline: none;
           box-sizing: border-box;
         }
 
         .drawer-search-input:focus {
-          border-color: rgba(255, 255, 255, 0.35);
+          border-color: rgba(255, 255, 255, 0.25);
         }
 
         .drawer-sentences-list {
@@ -1392,8 +1333,6 @@ export const OVERLAY_STYLES = String.raw`
           gap: 6px;
         }
 
-        /* 【v0.1.0 改动注释：剧本抽屉极简 5px 毛玻璃细滚动条】
-           替代原生粗宽滚动条，保证在全屏或窗口缩放时槽位恒定美观，滑块半透明白 */
         .drawer-sentences-list::-webkit-scrollbar {
           width: 5px;
         }
@@ -1412,56 +1351,52 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         .drawer-item {
-          background: rgba(255, 255, 255, 0.035);
+          background: transparent;
           border: 1px solid rgba(255, 255, 255, 0.08);
-          border-radius: 7px;
+          border-radius: 8px;
           padding: 6px 8px;
           display: flex;
           flex-direction: column;
           gap: 2px;
           font-size: 11px;
           cursor: pointer;
-          transition: all 0.2s ease;
+          transition: background-color 0.15s ease, border-color 0.15s ease;
         }
 
         .drawer-item:hover {
-          background: rgba(255, 255, 255, 0.08);
-          border-color: rgba(255, 255, 255, 0.18);
+          background: rgba(255, 255, 255, 0.1);
+          border-color: rgba(255, 255, 255, 0.14);
         }
 
-        /* 【v0.1.0 改动注释：当前句选择框颜色与当前译文颜色动态同步】
-           通过 CSS 变量 --drawer-current-border / --drawer-current-bg / --drawer-current-glow 联动，
-           严禁写死固定蓝色，跟随用户在样式设置中指定的译文颜色实时换色 */
+        /* 当前句选择框颜色与当前译文颜色动态同步（去除光晕 box-shadow，保留边框与背景） */
         .drawer-item.active,
         .drawer-item.current {
           background: var(--drawer-current-bg, rgba(56, 189, 248, 0.15));
           border-color: var(--drawer-current-border, #38bdf8);
-          box-shadow: 0 0 12px var(--drawer-current-glow, rgba(56, 189, 248, 0.25));
+          box-shadow: none;
         }
 
-        /* 【v0.1.0 改动注释：「5s回到当前句」浮动胶囊弹窗】
-           与全局黑白毛玻璃视觉体系统一：纯净深色磨砂底色 + 白色微光描边 + 顶部 1px 立体微高光，
-           结合 ByteDance IconPark 官方 Stopwatch 矢量秒表图标，彻底去除彩色 emoji 与过时蓝色边框 */
+        /* 「5s回到当前句」浮动胶囊按钮（YouTube 原生深灰胶囊，无阴影与缩放） */
         .drawer-sync-btn {
           position: absolute;
           bottom: 12px;
           left: 50%;
           transform: translateX(-50%);
-          background: rgba(18, 18, 22, 0.88);
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          color: #ffffff;
+          background: rgba(28, 28, 28, 0.9);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          color: #f1f1f1;
           padding: 6px 14px;
           border-radius: 999px;
           font-size: 11px;
           font-weight: 500;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+          font-family: "YouTube Noto", "Roboto", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
           letter-spacing: 0.2px;
           cursor: pointer;
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-          transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+          box-shadow: none;
+          transition: background-color 0.15s ease, opacity 0.18s ease;
           z-index: 20;
           white-space: nowrap;
           user-select: none;
@@ -1473,7 +1408,7 @@ export const OVERLAY_STYLES = String.raw`
           justify-content: center;
           width: 13px;
           height: 13px;
-          color: #ffffff;
+          color: #f1f1f1;
           flex-shrink: 0;
         }
 
@@ -1484,40 +1419,35 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         .drawer-sync-btn:hover {
-          background: rgba(255, 255, 255, 0.14);
-          border-color: rgba(255, 255, 255, 0.32);
-          box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-          transform: translateX(-50%) translateY(-1px) scale(1.02);
-        }
-
-        .drawer-sync-btn:active {
-          transform: translateX(-50%) translateY(0) scale(0.97);
+          background: rgba(255, 255, 255, 0.18);
+          border-color: rgba(255, 255, 255, 0.2);
+          box-shadow: none;
         }
 
         .drawer-sync-btn.hidden {
           opacity: 0;
           pointer-events: none;
-          transform: translateX(-50%) translateY(14px) scale(0.95);
+          transform: translateX(-50%);
         }
 
         .item-time {
           font-size: 9.5px;
-          color: #71717a;
+          color: #888888;
         }
 
         .item-original {
-          color: #cbd5e1;
+          color: #aaaaaa;
         }
 
         .item-translation {
-          color: #ffffff;
+          color: #f1f1f1;
           font-weight: 500;
         }
 
         .empty-state {
           padding: 30px 10px;
           text-align: center;
-          color: #71717a;
+          color: #888888;
           font-size: 12px;
         }
 
@@ -1526,20 +1456,20 @@ export const OVERLAY_STYLES = String.raw`
           bottom: 24px;
           left: 50%;
           transform: translateX(-50%);
-          background: rgba(24, 24, 27, 0.92);
-          color: #ffffff;
-          border: 1px solid rgba(255, 255, 255, 0.18);
+          background: rgba(28, 28, 28, 0.9);
+          color: #f1f1f1;
+          border: 1px solid rgba(255, 255, 255, 0.1);
           padding: 7px 16px;
           border-radius: 999px;
           font-size: 12px;
-          box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+          box-shadow: none;
           pointer-events: none;
           z-index: 200;
         }
 
         .toast-notification.fade-out {
           opacity: 0;
-          transition: opacity 0.35s ease-out;
+          transition: opacity 0.25s ease-out;
         }
 
         .hidden {
@@ -1547,15 +1477,12 @@ export const OVERLAY_STYLES = String.raw`
         }
 
         /* ==========================================================================
-           无障碍：用户要求减少动态效果时，快捷面板的「横滑 + 手风琴展开」
-           一律降级为瞬时切换（放在文件末尾，才能盖住前面同特异性的 transition 声明）。
-           面板高度 v0.5.5 起是配置值、本来就没有过渡，不在此列。
+           无障碍：用户要求减少动态效果时，快捷面板滑块与箭头/沙漏一律归零
            ========================================================================== */
         @media (prefers-reduced-motion: reduce) {
-          .quick-panel,
-          .qp-views-slider,
-          .qp-accordion-body,
-          .qp-accordion-arrow {
+          .qp-smooth-switcher .switcher-glider,
+          .qp-accordion-arrow,
+          .qp-slider:before {
             transition: none;
           }
           .hourglass-flip-anim {

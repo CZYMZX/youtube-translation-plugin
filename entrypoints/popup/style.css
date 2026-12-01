@@ -1,45 +1,44 @@
 /**
  * ============================================================================
  * YouTube 智能字幕断句翻译器 - 扩展弹窗全局样式 (Popup Stylesheet)
- * 当前版本: v0.1.0 (跨会话统一基准版)
+ * 当前版本: v0.6.1 (YouTube 原生深色扁平风格 · 全仓零毛玻璃)
  *
- * 【v0.1.0 关键样式准则（跨会话统一守则）】：
+ * 【关键样式准则】：
  * 1. 绝对消除 Tab 切换时的左右位移（Scrollbar Layout Shift）：
- *    - 在 html 与 body 上强制注入 scrollbar-gutter: stable;
- *    - 强制 body 保持 overflow-y: scroll;（常驻 5px 细滚动条槽位）；
+ *    - 在滚动容器 .popup-container 上启用 scrollbar-gutter: stable;
  *    - 无论当前 Tab 内容长度如何，右侧可用内容宽度永远分毫不变，彻底消除跳跃。
- * 2. 纯净黑白毛玻璃规范：
- *    - 移除早期测试残留的彩色主题，主面板一律使用黑白毛玻璃与半透明边框；
- *    - 保留字母/颜色自定调节能力。
+ * 2. YouTube 原生深色扁平风格（全仓零毛玻璃）：
+ *    - 100% 对齐 YouTube 官方深色色板（#0f0f0f / #181818 / #212121 / #f1f1f1）；
+ *    - 全文件零背景虚化滤镜、零渐变环境光晕、零顶边玻璃反光。
  * ============================================================================
  */
 
 :root {
-  /* ── 表面与边框：中性铬层，色彩交给视频内容本身 ── */
-  --bg-primary: #0a0b0d;
-  --bg-elevated: #121317;
-  --bg-secondary: rgba(255, 255, 255, 0.04);
-  --bg-card: rgba(255, 255, 255, 0.045);
-  --bg-card-hover: rgba(255, 255, 255, 0.075);
-  --border-glass: rgba(255, 255, 255, 0.09);
+  /* ── 表面与边框：100% 对齐 YouTube 官方深色扁平色板 ── */
+  --bg-primary: #0f0f0f;
+  --bg-elevated: #212121;
+  --bg-secondary: rgba(255, 255, 255, 0.06);
+  --bg-card: #181818;
+  --bg-card-hover: rgba(255, 255, 255, 0.1);
+  --border-glass: rgba(255, 255, 255, 0.1);
   --border-glass-bright: rgba(255, 255, 255, 0.2);
   --border-glass-glow: rgba(255, 255, 255, 0.3);
 
-  /* ── 唯一强调色为白；彩色只用于语义状态 ── */
-  --accent: #ffffff;
-  --accent-rgb: 255, 255, 255;
-  --accent-hover: #f4f4f5;
-  --accent-gradient: linear-gradient(135deg, #ffffff 0%, #a1a1aa 100%);
+  /* ── 唯一强调色为 YouTube 主白；彩色只用于语义状态 ── */
+  --accent: #f1f1f1;
+  --accent-rgb: 241, 241, 241;
+  --accent-hover: #ffffff;
+  --accent-gradient: linear-gradient(135deg, #f1f1f1 0%, #aaaaaa 100%);
   --state-ok: #4ade80;
   --state-warn: #fbbf24;
   --state-error: #f87171;
 
-  /* ── 文字层级 ── */
-  --text-main: #fafafa;
-  --text-body: #d4d4d8;
-  --text-sub: #a1a1aa;
-  --text-muted: #a1a1aa;
-  --text-dim: #82828c;
+  /* ── 文字层级（对 #0f0f0f 达 WCAG AA ≥4.5:1，四级逐级递减） ── */
+  --text-main: #f1f1f1;
+  --text-body: #d9d9d9;
+  --text-sub: #aaaaaa;
+  --text-muted: #aaaaaa;
+  --text-dim: #888888;
 
   /* ── 圆角收敛为三档：卡片 12 / 控件 8 / 胶囊 999 ── */
   --radius-lg: 12px;
@@ -100,11 +99,8 @@ body {
   width: 100%;
   min-height: 480px;
   background-color: var(--bg-primary);
-  /* 极致纯净黑白微弱环境光晕，为毛玻璃折射提供深邃黑白层次 */
-  background-image: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.07) 0%, transparent 65%);
-  background-attachment: fixed;
   color: var(--text-main);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "YouTube Noto", "Roboto", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
   font-size: 13px;
   line-height: 1.5;
   user-select: none;
@@ -149,10 +145,8 @@ body {
 }
 
 /*
- * 关键修正：容器限高 + flex column 时，子项默认 flex-shrink: 1 会被**压扁**，
- * 内容溢出父级 overflow 裁剪。预览块带 backdrop-filter，会创建独立合成层、
- * 绕过 overflow: hidden 直接浮在后面的色板上（实测截图：预览块压住"字幕背景颜色"）。
- * 禁止压缩后，超出的部分由容器滚动，布局不再塌陷。
+ * 关键修正：容器限高 + flex column 时，子项默认 flex-shrink: 1 会被压扁，
+ * 内容溢出父级 overflow 裁剪。禁止压缩后，超出的部分由容器滚动，布局不再塌陷。
  */
 .popup-container > * {
   flex-shrink: 0;
@@ -192,9 +186,8 @@ body {
   height: 39px;
   flex-shrink: 0;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-glass-bright);
   color: var(--text-main);
   transition: transform var(--transition-fast);
 }
@@ -228,7 +221,7 @@ body {
 }
 
 /* ==========================================================================
-   2. 磨砂质感开关 Toggle (Jelly Glass Switch)
+   2. YouTube 扁平胶囊开关 Toggle
    ========================================================================== */
 .switch {
   position: relative;
@@ -247,14 +240,10 @@ body {
   position: absolute;
   cursor: pointer;
   top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid var(--border-glass);
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid transparent;
   transition: background-color var(--dur-fast) var(--ease-out-expo),
-    border-color var(--dur-fast) var(--ease-out-expo),
-    box-shadow var(--dur-fast) var(--ease-out-expo);
+    border-color var(--dur-fast) var(--ease-out-expo);
   border-radius: var(--radius-pill);
 }
 
@@ -265,9 +254,8 @@ body {
   width: 18px;
   left: 2px;
   bottom: 2px;
-  background: #ffffff;
+  background: #cccccc;
   border-radius: 50%;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.8);
   transition: transform var(--dur-fast) var(--spring-snappy), background-color var(--dur-fast) var(--ease-out-expo);
 }
 
@@ -283,15 +271,13 @@ body {
 }
 
 input:checked + .slider {
-  background: #ffffff;
-  border-color: #ffffff;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 14px rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.38);
+  border-color: transparent;
 }
 
 input:checked + .slider:before {
   transform: translateX(20px);
-  background: #121214;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  background: #ffffff;
 }
 
 /* ==========================================================================
@@ -300,13 +286,10 @@ input:checked + .slider:before {
 .smooth-tabs {
   position: relative;
   display: flex;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--bg-secondary);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-pill);
   padding: 3px;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .smooth-tabs .tab-glider {
@@ -317,10 +300,7 @@ input:checked + .slider:before {
   width: calc((100% - 6px) / var(--tab-count, 3));
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.3);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border-glass-bright);
   pointer-events: none;
   transform: translateX(calc(var(--tab-active-index, 0) * 100%));
   transition: transform var(--dur-base) var(--spring-soft);
@@ -402,13 +382,10 @@ input:checked + .slider:before {
 .smooth-switcher {
   position: relative;
   display: flex;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--bg-secondary);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-md);
   padding: 3px;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   user-select: none;
   overflow: hidden;
 }
@@ -419,10 +396,9 @@ input:checked + .slider:before {
   bottom: 3px;
   left: 3px;
   width: calc((100% - 6px) / var(--count, 2));
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--border-glass-bright);
   border-radius: 7px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
   transform: translateX(calc(var(--active-index, 0) * 100%));
   transition: transform var(--dur-base) var(--spring-soft);
   pointer-events: none;
@@ -467,8 +443,6 @@ input:checked + .slider:before {
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-lg);
   padding: 12px 14px;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 
 /* AI 配置折叠卡片 (Accordion) */
@@ -672,8 +646,8 @@ label {
 }
 
 .form-select option {
-  background: #18181b;
-  color: #ffffff;
+  background: #212121;
+  color: var(--text-main);
 }
 
 /* 服务引擎那一行：左边选中厂牌图标 + 右边下拉（原生 <option> 里放不下 SVG，
@@ -782,10 +756,9 @@ label {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #ffffff;
+  background: #f1f1f1;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-  border: 2px solid #18181b;
+  border: 2px solid #0f0f0f;
   transition: transform var(--transition-fast);
 }
 
@@ -886,8 +859,8 @@ label {
    10. 按钮 Button & 测试行
    ========================================================================== */
 .btn {
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -899,27 +872,24 @@ label {
 }
 
 .btn-primary {
-  background: #ffffff;
-  color: #121214;
+  background: #f1f1f1;
+  color: #0f0f0f;
   border: none;
   font-weight: 600;
-  box-shadow: 0 3px 10px rgba(255, 255, 255, 0.2);
 }
 
 .btn-primary:hover {
-  background: #f4f4f5;
-  transform: translateY(-1px);
-  box-shadow: 0 5px 16px rgba(255, 255, 255, 0.3);
+  background: #ffffff;
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-  border: 1px solid var(--border-glass-bright);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-main);
+  border: 1px solid var(--border-glass);
 }
 
 .btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .test-row-container {
@@ -953,7 +923,7 @@ label {
    11. 效果实时预览 (Preview)
    ========================================================================== */
 .preview-section {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-card);
   border: 1px solid var(--border-glass);
   border-radius: var(--radius-lg);
   padding: 12px 14px;
@@ -983,25 +953,14 @@ label {
   padding: 10px 22px 10px 16px;
   border-radius: var(--radius-md);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   transition: background-color var(--dur-fast) var(--ease-out-expo),
     color var(--dur-fast) var(--ease-out-expo),
-    border-color var(--dur-fast) var(--ease-out-expo),
-    box-shadow var(--dur-fast) var(--ease-out-expo);
+    border-color var(--dur-fast) var(--ease-out-expo);
 }
 
-/* 字幕背景设为「透明」时，预览块必须一起去掉毛玻璃（.is-bg-transparent 由 updatePreview 切换）。
-   真实字幕链路上没有任何 backdrop-filter，预览若还糊着就与实拍观感不一致 ——
-   用户说的「透明不只是去掉颜色，还要没有背景模糊」正是指这一条。
-   注意：本文件其余 backdrop-filter 是面板/卡片/滑块/页签的 UI 装饰，不受本规则影响、也不该动。
-   声明顺序刻意「前缀在前、标准在后」：构建的 CSS 压缩会把同规则的 -webkit- 变体当作标准属性的
-   替代、只保留后出现的那个，写成 -webkit- 在前才能让产物里留下标准的 backdrop-filter（Edge 认
-   标准属性，不认 -webkit- 前缀）。 */
+/* 字幕背景设为「透明」时，预览块去掉边框（YouTube 原生深色扁平风格，全仓零毛玻璃）。 */
 .preview-box.is-bg-transparent {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  border-color: transparent;
 }
 
 .preview-ai {
@@ -1152,9 +1111,9 @@ label {
 }
 
 .glossary-chip.active {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: rgba(56, 189, 248, 0.55);
-  color: #7dd3fc;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: var(--border-glass-bright);
+  color: var(--text-main);
 }
 
 .glossary-list {
@@ -1203,7 +1162,7 @@ label {
 }
 
 .glossary-zh {
-  color: #7dd3fc;
+  color: var(--text-body);
   font-size: 12px;
   min-width: 0;
   overflow: hidden;
@@ -1495,8 +1454,8 @@ label {
 }
 
 .pack-card.active {
-  border-color: rgba(56, 189, 248, 0.55);
-  background: rgba(56, 189, 248, 0.12);
+  border-color: var(--border-glass-glow);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .pack-main {
@@ -1566,7 +1525,7 @@ label {
 }
 
 .pack-toggle input[type="checkbox"] {
-  accent-color: #38bdf8;
+  accent-color: var(--accent);
   width: 13px;
   height: 13px;
 }
@@ -1618,7 +1577,7 @@ label {
 }
 
 .spec-body code {
-  color: #7dd3fc;
+  color: var(--text-main);
   font-family: var(--font-mono, monospace);
 }
 
@@ -1649,7 +1608,7 @@ label {
   padding: 6px 10px;
   font-size: 11px;
   color: var(--text-sub);
-  background: rgba(15, 23, 42, 0.9);
+  background: var(--bg-elevated);
   border-bottom: 1px solid var(--border-glass);
 }
 
@@ -1724,17 +1683,15 @@ label {
   text-transform: uppercase;
 }
 
-/* ── 2. 表面：卡片只保留「表面 + 边框」，去掉阴影与过重模糊 ── */
+/* ── 2. 表面：卡片只保留「表面 + 边框」，去掉阴影与模糊 ── */
 .card,
 .ai-accordion-card,
 .pack-card {
   box-shadow: none;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 
 .card {
-  background: rgba(255, 255, 255, 0.035);
+  background: var(--bg-card);
 }
 
 /* 数值类徽章使用等宽数字，避免数字变化时宽度抖动（布局稳定性） */
